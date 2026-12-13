@@ -1,0 +1,1275 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>NutriSwipe - Healthy Meal Matcher</title>
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- SheetJS (XLSX) for reading and exporting Excel/CSV files -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+    <!-- Lucide Icons -->
+    <script src="https://unpkg.com/lucide@latest"></script>
+    <!-- Google Fonts: Inter -->
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+
+    <script>
+        tailwind.config = {
+            theme: {
+                extend: {
+                    fontFamily: {
+                        sans: ['Inter', 'sans-serif'],
+                    },
+                    colors: {
+                        brand: {
+                            50: '#ecfdf5',
+                            100: '#d1fae5',
+                            500: '#10b981',
+                            600: '#059669',
+                            700: '#047857',
+                        }
+                    }
+                }
+            }
+        }
+    </script>
+    <style>
+        /* Core layout settings for native-like mobile browser feel */
+        html, body {
+            height: 100dvh;
+            overflow: hidden;
+            background-color: #f1f5f9;
+            -webkit-tap-highlight-color: transparent;
+            user-select: none;
+        }
+
+        /* Swipe card stack container */
+        .card-stack {
+            position: relative;
+            width: 100%;
+            height: 100%;
+        }
+
+        .swipe-card {
+            position: absolute;
+            inset: 0;
+            border-radius: 1.5rem;
+            overflow: hidden;
+            background-color: #ffffff;
+            box-shadow: 0 12px 28px -6px rgba(15, 23, 42, 0.14), 0 4px 10px -2px rgba(15, 23, 42, 0.06);
+            touch-action: none; /* Prevents browser pull-to-refresh or scroll while swiping */
+            will-change: transform;
+            cursor: grab;
+        }
+
+        .swipe-card:active {
+            cursor: grabbing;
+        }
+
+        /* Bottom gradient overlay for crisp text legibility over food photography */
+        .card-gradient {
+            background: linear-gradient(
+                to top,
+                rgba(15, 23, 42, 0.95) 0%,
+                rgba(15, 23, 42, 0.72) 38%,
+                rgba(15, 23, 42, 0.15) 70%,
+                rgba(15, 23, 42, 0.04) 100%
+            );
+        }
+
+        /* LIKE & NOPE visual stamps */
+        .stamp {
+            position: absolute;
+            top: 2rem;
+            padding: 0.3rem 0.95rem;
+            border-width: 4px;
+            border-radius: 0.75rem;
+            font-size: 1.75rem;
+            font-weight: 800;
+            letter-spacing: 0.12em;
+            text-transform: uppercase;
+            opacity: 0;
+            pointer-events: none;
+            z-index: 20;
+        }
+
+        .stamp-like {
+            left: 1.4rem;
+            color: #10b981;
+            border-color: #10b981;
+            transform: rotate(-14deg);
+            background: rgba(255, 255, 255, 0.15);
+            backdrop-filter: blur(3px);
+        }
+
+        .stamp-nope {
+            right: 1.4rem;
+            color: #f43f5e;
+            border-color: #f43f5e;
+            transform: rotate(14deg);
+            background: rgba(255, 255, 255, 0.15);
+            backdrop-filter: blur(3px);
+        }
+
+        /* Subtle custom scrollbar for Favorites & Modals */
+        .custom-scroll::-webkit-scrollbar {
+            width: 5px;
+        }
+        .custom-scroll::-webkit-scrollbar-track {
+            background: transparent;
+        }
+        .custom-scroll::-webkit-scrollbar-thumb {
+            background: #cbd5e1;
+            border-radius: 9999px;
+        }
+
+        @keyframes popBadge {
+            0%, 100% { transform: scale(1); }
+            50% { transform: scale(1.22); }
+        }
+        .animate-pop {
+            animation: popBadge 0.3s ease-in-out;
+        }
+    </style>
+</head>
+<body class="flex justify-center items-center font-sans text-slate-800">
+
+    <!-- Mobile App Shell (Full viewport on mobile, centered phone frame on desktop) -->
+    <div id="app-shell" class="relative w-full max-w-md h-[100dvh] bg-white sm:h-[94dvh] sm:rounded-[2.25rem] sm:shadow-2xl sm:border sm:border-slate-200/80 flex flex-col overflow-hidden">
+
+        <!-- TOP HEADER -->
+        <header class="flex items-center justify-between px-5 py-3.5 bg-white border-b border-slate-100 shrink-0 z-20">
+            <div class="flex items-center gap-2.5">
+                <div class="w-9 h-9 rounded-xl bg-gradient-to-tr from-brand-600 to-emerald-400 flex items-center justify-center text-white shadow-sm">
+                    <i data-lucide="salad" class="w-5 h-5"></i>
+                </div>
+                <div>
+                    <h1 class="text-lg font-extrabold tracking-tight text-slate-900 leading-none">NutriSwipe</h1>
+                    <p id="dataset-badge" class="text-[11px] font-medium text-brand-600 mt-0.5">Sample Menu (8 meals)</p>
+                </div>
+            </div>
+
+            <!-- Import Folder + Excel Trigger -->
+            <button onclick="openImportModal()" class="flex items-center gap-1.5 px-3 py-2 rounded-xl bg-slate-100 hover:bg-brand-50 text-slate-700 hover:text-brand-700 text-xs font-semibold transition active:scale-95" title="Upload Photo Folder & Excel">
+                <i data-lucide="folder-up" class="w-4 h-4 text-brand-600"></i>
+                <span>Load Data</span>
+            </button>
+        </header>
+
+        <!-- MAIN VIEWPORT -->
+        <main class="relative flex-1 overflow-hidden bg-slate-50">
+
+            <!-- VIEW 1: DISCOVER (SWIPE DECK) -->
+            <section id="view-discover" class="w-full h-full flex flex-col p-4 pb-3">
+                
+                <!-- Card Stack Wrapper -->
+                <div class="relative flex-1 w-full max-h-full">
+                    <div id="card-stack" class="card-stack">
+                        <!-- Cards are injected dynamically via JS -->
+                    </div>
+
+                    <!-- Empty Deck State -->
+                    <div id="empty-deck-state" class="hidden absolute inset-0 flex flex-col items-center justify-center text-center p-6 bg-white rounded-3xl border border-slate-100 shadow-sm">
+                        <div class="w-20 h-20 rounded-full bg-brand-50 text-brand-600 flex items-center justify-center mb-4">
+                            <i data-lucide="utensils" class="w-9 h-9"></i>
+                        </div>
+                        <h2 class="text-xl font-bold text-slate-800 mb-2">You've seen all meals!</h2>
+                        <p class="text-sm text-slate-500 mb-6 max-w-xs leading-relaxed">
+                            Review your liked meals in Favorites, restart the current deck, or load your own food photo folder & Excel sheet.
+                        </p>
+                        <div class="flex flex-col gap-2.5 w-full max-w-xs">
+                            <button onclick="resetDeck()" class="w-full py-3 px-4 rounded-xl bg-brand-600 hover:bg-brand-700 text-white font-semibold text-sm shadow-md transition active:scale-95 flex items-center justify-center gap-2">
+                                <i data-lucide="rotate-ccw" class="w-4 h-4"></i>
+                                <span>Restart Deck</span>
+                            </button>
+                            <button onclick="openImportModal()" class="w-full py-3 px-4 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 font-semibold text-sm transition active:scale-95 flex items-center justify-center gap-2">
+                                <i data-lucide="file-spreadsheet" class="w-4 h-4"></i>
+                                <span>Upload Folder & Excel</span>
+                            </button>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Bottom Tinder Action Controls -->
+                <div id="swipe-controls" class="flex items-center justify-center gap-4 pt-3.5 pb-1 shrink-0">
+                    <!-- Undo Last Swipe -->
+                    <button id="btn-undo" onclick="undoSwipe()" disabled class="w-12 h-12 rounded-full bg-white border border-slate-200 text-amber-500 shadow-sm flex items-center justify-center hover:bg-amber-50 disabled:opacity-40 disabled:pointer-events-none transition active:scale-90" title="Undo last swipe">
+                        <i data-lucide="undo-2" class="w-5 h-5"></i>
+                    </button>
+
+                    <!-- Pass / Swipe Left -->
+                    <button onclick="triggerSwipe('left')" class="w-16 h-16 rounded-full bg-white border border-slate-200 text-rose-500 shadow-md flex items-center justify-center hover:bg-rose-50 transition active:scale-90" title="Pass (Swipe Left)">
+                        <i data-lucide="x" class="w-8 h-8 stroke-[2.5]"></i>
+                    </button>
+
+                    <!-- Meal Details / Bio Modal -->
+                    <button onclick="openCurrentMealDetails()" class="w-12 h-12 rounded-full bg-white border border-slate-200 text-sky-500 shadow-sm flex items-center justify-center hover:bg-sky-50 transition active:scale-90" title="Full Meal Info & Macros">
+                        <i data-lucide="info" class="w-5 h-5"></i>
+                    </button>
+
+                    <!-- Like / Swipe Right -->
+                    <button onclick="triggerSwipe('right')" class="w-16 h-16 rounded-full bg-gradient-to-tr from-brand-600 to-emerald-400 text-white shadow-lg shadow-emerald-500/25 flex items-center justify-center hover:brightness-105 transition active:scale-90" title="Like (Swipe Right)">
+                        <i data-lucide="heart" class="w-8 h-8 fill-current"></i>
+                    </button>
+                </div>
+            </section>
+
+            <!-- VIEW 2: FAVORITES / LIKED MEALS -->
+            <section id="view-favorites" class="hidden w-full h-full flex flex-col">
+                <!-- Favorites Subheader -->
+                <div class="px-5 py-3 bg-white border-b border-slate-100 flex items-center justify-between shrink-0">
+                    <div>
+                        <h2 class="text-base font-bold text-slate-800">Liked Meals</h2>
+                        <p id="favorites-subtitle" class="text-xs text-slate-500">0 meals saved</p>
+                    </div>
+                    <div class="flex items-center gap-2">
+                        <button id="btn-export-favs" onclick="exportFavoritesToExcel()" class="hidden px-3 py-1.5 rounded-lg bg-brand-50 hover:bg-brand-100 text-brand-700 text-xs font-semibold transition flex items-center gap-1.5" title="Download Liked Meals as Excel">
+                            <i data-lucide="download" class="w-3.5 h-3.5"></i>
+                            <span>Export Excel</span>
+                        </button>
+                        <button id="btn-clear-favs" onclick="clearAllFavorites()" class="hidden px-2.5 py-1.5 rounded-lg bg-rose-50 hover:bg-rose-100 text-rose-600 text-xs font-semibold transition" title="Clear all favorites">
+                            <i data-lucide="trash-2" class="w-3.5 h-3.5"></i>
+                        </button>
+                    </div>
+                </div>
+
+                <!-- Favorites Scrollable Grid -->
+                <div id="favorites-container" class="flex-1 overflow-y-auto custom-scroll p-4">
+                    <!-- Empty Favorites Placeholder -->
+                    <div id="empty-favorites-state" class="h-full flex flex-col items-center justify-center text-center p-6">
+                        <div class="w-16 h-16 rounded-full bg-rose-50 text-rose-400 flex items-center justify-center mb-3">
+                            <i data-lucide="heart-crack" class="w-8 h-8"></i>
+                        </div>
+                        <h3 class="text-base font-bold text-slate-800 mb-1">No liked meals yet</h3>
+                        <p class="text-xs text-slate-500 max-w-xs mb-4">
+                            Swipe right on meals you love in the Discover tab to build your personal healthy meal plan.
+                        </p>
+                        <button onclick="switchTab('discover')" class="px-4 py-2.5 rounded-xl bg-brand-600 text-white text-xs font-semibold shadow-sm hover:bg-brand-700 transition">
+                            Start Swiping
+                        </button>
+                    </div>
+
+                    <!-- Liked Meals Grid -->
+                    <div id="favorites-grid" class="grid grid-cols-2 gap-3 pb-4">
+                        <!-- Favorite cards injected via JS -->
+                    </div>
+                </div>
+            </section>
+        </main>
+
+        <!-- BOTTOM NAVIGATION BAR (2 TABS ONLY: DISCOVER & FAVORITES) -->
+        <nav class="flex items-center bg-white border-t border-slate-100 px-4 py-2 shrink-0 z-20">
+            <button id="tab-discover" onclick="switchTab('discover')" class="flex-1 flex flex-col items-center justify-center py-1.5 rounded-xl text-brand-600 font-semibold transition">
+                <i data-lucide="flame" class="w-5 h-5 mb-0.5"></i>
+                <span class="text-[11px]">Discover</span>
+            </button>
+
+            <button id="tab-favorites" onclick="switchTab('favorites')" class="relative flex-1 flex flex-col items-center justify-center py-1.5 rounded-xl text-slate-400 hover:text-slate-600 font-semibold transition">
+                <div class="relative">
+                    <i data-lucide="heart" class="w-5 h-5 mb-0.5"></i>
+                    <span id="fav-badge" class="hidden absolute -top-1.5 -right-2.5 min-w-[18px] h-[18px] px-1 rounded-full bg-rose-500 text-white text-[10px] font-bold flex items-center justify-center shadow-sm">0</span>
+                </div>
+                <span class="text-[11px]">Favorites</span>
+            </button>
+        </nav>
+
+        <!-- TOAST NOTIFICATION (Replaces alert()) -->
+        <div id="toast" class="pointer-events-none fixed top-16 left-1/2 -translate-x-1/2 z-50 opacity-0 transition-all duration-300 transform -translate-y-2">
+            <div id="toast-content" class="px-4 py-2.5 rounded-full bg-slate-900/90 backdrop-blur-md text-white text-xs font-medium shadow-lg flex items-center gap-2 whitespace-nowrap">
+                <span id="toast-icon"></span>
+                <span id="toast-msg">Notification</span>
+            </div>
+        </div>
+
+        <!-- MODAL 1: MEAL FULL DETAILS & MACROS -->
+        <div id="meal-detail-modal" class="hidden absolute inset-0 z-40 bg-slate-900/60 backdrop-blur-xs flex items-end sm:items-center justify-center p-0 sm:p-4">
+            <div class="bg-white w-full max-h-[88dvh] rounded-t-3xl sm:rounded-3xl overflow-hidden flex flex-col shadow-2xl animate-fade-in">
+                <div class="relative h-64 w-full shrink-0 bg-slate-200">
+                    <img id="detail-img" src="" alt="Meal photo" class="w-full h-full object-cover" onerror="this.src='https://placehold.co/600x400/10b981/ffffff?text=Healthy+Meal'">
+                    <button onclick="closeDetailModal()" class="absolute top-4 right-4 w-9 h-9 rounded-full bg-black/50 text-white backdrop-blur-md flex items-center justify-center hover:bg-black/70 transition">
+                        <i data-lucide="x" class="w-5 h-5"></i>
+                    </button>
+                    <div class="absolute bottom-3 left-4 right-4 flex flex-wrap gap-1.5" id="detail-tags"></div>
+                </div>
+
+                <div class="p-5 overflow-y-auto custom-scroll flex-1">
+                    <div class="flex items-start justify-between gap-2 mb-2">
+                        <h3 id="detail-title" class="text-xl font-extrabold text-slate-900 leading-tight">Meal Name</h3>
+                        <span id="detail-calories" class="shrink-0 px-2.5 py-1 rounded-lg bg-brand-50 text-brand-700 text-xs font-bold">450 kcal</span>
+                    </div>
+
+                    <p id="detail-filename" class="text-[11px] text-slate-400 font-mono mb-4 flex items-center gap-1">
+                        <i data-lucide="image" class="w-3 h-3"></i>
+                        <span>filename.jpg</span>
+                    </p>
+
+                    <!-- Macros Bar -->
+                    <div class="grid grid-cols-3 gap-2.5 mb-5">
+                        <div class="p-3 rounded-2xl bg-slate-50 border border-slate-100 text-center">
+                            <span class="block text-[11px] font-medium text-slate-400 uppercase">Protein</span>
+                            <span id="detail-protein" class="text-base font-extrabold text-slate-800">32g</span>
+                        </div>
+                        <div class="p-3 rounded-2xl bg-slate-50 border border-slate-100 text-center">
+                            <span class="block text-[11px] font-medium text-slate-400 uppercase">Carbs</span>
+                            <span id="detail-carbs" class="text-base font-extrabold text-slate-800">40g</span>
+                        </div>
+                        <div class="p-3 rounded-2xl bg-slate-50 border border-slate-100 text-center">
+                            <span class="block text-[11px] font-medium text-slate-400 uppercase">Fats</span>
+                            <span id="detail-fats" class="text-base font-extrabold text-slate-800">14g</span>
+                        </div>
+                    </div>
+
+                    <!-- Bio / Description -->
+                    <div>
+                        <h4 class="text-xs font-bold uppercase tracking-wider text-slate-400 mb-1.5">Nutritional Bio & Notes</h4>
+                        <p id="detail-bio" class="text-sm text-slate-600 leading-relaxed whitespace-pre-line">
+                            Detailed meal bio goes here.
+                        </p>
+                    </div>
+                </div>
+
+                <div id="detail-modal-footer" class="p-4 border-t border-slate-100 bg-slate-50 flex gap-3 shrink-0">
+                    <!-- Dynamic action buttons injected depending on whether opened from Discover or Favorites -->
+                </div>
+            </div>
+        </div>
+
+        <!-- MODAL 2: CUSTOM FOLDER + EXCEL DATA LOADER -->
+        <div id="import-modal" class="hidden absolute inset-0 z-40 bg-slate-900/60 backdrop-blur-xs flex items-end sm:items-center justify-center p-0 sm:p-4">
+            <div class="bg-white w-full max-h-[90dvh] rounded-t-3xl sm:rounded-3xl overflow-hidden flex flex-col shadow-2xl">
+                <!-- Modal Header -->
+                <div class="px-5 py-4 border-b border-slate-100 flex items-center justify-between shrink-0">
+                    <div class="flex items-center gap-2">
+                        <div class="w-8 h-8 rounded-lg bg-brand-50 text-brand-600 flex items-center justify-center">
+                            <i data-lucide="database" class="w-4 h-4"></i>
+                        </div>
+                        <div>
+                            <h3 class="text-base font-bold text-slate-900">Load Your Meal Dataset</h3>
+                            <p class="text-[11px] text-slate-500">Match your photo folder with an Excel sheet</p>
+                        </div>
+                    </div>
+                    <button onclick="closeImportModal()" class="w-8 h-8 rounded-full bg-slate-100 text-slate-500 hover:bg-slate-200 flex items-center justify-center transition">
+                        <i data-lucide="x" class="w-4 h-4"></i>
+                    </button>
+                </div>
+
+                <!-- Modal Body -->
+                <div class="p-5 overflow-y-auto custom-scroll space-y-4 flex-1">
+                    
+                    <!-- Step 1: Select Photo Folder -->
+                    <div class="p-4 rounded-2xl border-2 border-dashed border-slate-200 hover:border-brand-500 bg-slate-50/70 transition">
+                        <div class="flex items-start justify-between gap-3">
+                            <div>
+                                <span class="inline-block px-2 py-0.5 rounded-md bg-brand-100 text-brand-700 text-[10px] font-bold uppercase mb-1">Step 1</span>
+                                <h4 class="text-sm font-bold text-slate-800">Select Food Photos Folder</h4>
+                                <p class="text-xs text-slate-500 mt-0.5">Choose the folder containing your meal images (JPG, PNG, WEBP).</p>
+                            </div>
+                            <i data-lucide="folder-open" class="w-6 h-6 text-brand-600 shrink-0"></i>
+                        </div>
+                        <label class="mt-3 w-full py-2.5 px-4 rounded-xl bg-white border border-slate-200 hover:border-brand-500 text-slate-700 font-semibold text-xs shadow-xs cursor-pointer flex items-center justify-center gap-2 transition">
+                            <i data-lucide="image-plus" class="w-4 h-4 text-brand-600"></i>
+                            <span id="folder-input-label">Choose Folder or Multiple Photos...</span>
+                            <input id="photo-folder-input" type="file" webkitdirectory directory multiple accept="image/*" class="hidden" onchange="handlePhotoFolderSelect(event)">
+                        </label>
+                        <p id="photo-status" class="text-[11px] font-medium text-slate-500 mt-2 hidden"></p>
+                    </div>
+
+                    <!-- Step 2: Upload Excel Mapping File -->
+                    <div class="p-4 rounded-2xl border-2 border-dashed border-slate-200 hover:border-brand-500 bg-slate-50/70 transition">
+                        <div class="flex items-start justify-between gap-3">
+                            <div>
+                                <span class="inline-block px-2 py-0.5 rounded-md bg-brand-100 text-brand-700 text-[10px] font-bold uppercase mb-1">Step 2</span>
+                                <h4 class="text-sm font-bold text-slate-800">Upload Excel Mapping Sheet</h4>
+                                <p class="text-xs text-slate-500 mt-0.5">Upload <code class="text-slate-700 font-semibold">.xlsx</code>, <code class="text-slate-700 font-semibold">.xls</code>, or <code class="text-slate-700 font-semibold">.csv</code> linking photo filenames to bios.</p>
+                            </div>
+                            <i data-lucide="file-spreadsheet" class="w-6 h-6 text-emerald-600 shrink-0"></i>
+                        </div>
+
+                        <div class="mt-3 flex flex-col sm:flex-row gap-2">
+                            <label class="flex-1 py-2.5 px-4 rounded-xl bg-white border border-slate-200 hover:border-brand-500 text-slate-700 font-semibold text-xs shadow-xs cursor-pointer flex items-center justify-center gap-2 transition">
+                                <i data-lucide="upload" class="w-4 h-4 text-brand-600"></i>
+                                <span id="excel-input-label">Select Excel File...</span>
+                                <input id="excel-file-input" type="file" accept=".xlsx,.xls,.csv" class="hidden" onchange="handleExcelFileSelect(event)">
+                            </label>
+                            <button onclick="downloadSampleExcel()" class="py-2.5 px-3 rounded-xl bg-slate-200/70 hover:bg-slate-200 text-slate-700 font-semibold text-xs flex items-center justify-center gap-1.5 transition" title="Download sample Excel template">
+                                <i data-lucide="download" class="w-3.5 h-3.5"></i>
+                                <span>Template</span>
+                            </button>
+                        </div>
+                        <p id="excel-status" class="text-[11px] font-medium text-slate-500 mt-2 hidden"></p>
+                    </div>
+
+                    <!-- Column Guide -->
+                    <div class="p-3.5 rounded-xl bg-amber-50/80 border border-amber-200/70 text-xs text-amber-900">
+                        <p class="font-bold flex items-center gap-1.5 mb-1">
+                            <i data-lucide="sparkles" class="w-3.5 h-3.5 text-amber-600"></i>
+                            <span>How Filename Matching Works:</span>
+                        </p>
+                        <p class="text-[11px] text-amber-800 leading-relaxed">
+                            Your Excel needs a <code class="font-bold">filename</code> column (e.g., <code class="bg-amber-100 px-1 rounded">chicken_bowl.jpg</code> or <code class="bg-amber-100 px-1 rounded">chicken_bowl</code>) and a <code class="font-bold">bio</code> column. Optional columns: <code class="font-bold">title</code>, <code class="font-bold">calories</code>, <code class="font-bold">protein</code>, <code class="font-bold">carbs</code>, <code class="font-bold">fats</code>, <code class="font-bold">tags</code>.
+                        </p>
+                    </div>
+                </div>
+
+                <!-- Modal Footer -->
+                <div class="p-4 border-t border-slate-100 bg-slate-50 flex items-center justify-between gap-3 shrink-0">
+                    <button onclick="restoreSampleMeals()" class="px-3.5 py-2.5 rounded-xl text-xs font-semibold text-slate-600 hover:bg-slate-200/70 transition">
+                        Reset to Sample Menu
+                    </button>
+                    <button id="btn-apply-import" onclick="applyImportedDataset()" disabled class="px-5 py-2.5 rounded-xl bg-brand-600 hover:bg-brand-700 disabled:bg-slate-300 disabled:pointer-events-none text-white text-xs font-bold shadow-md transition flex items-center gap-1.5">
+                        <i data-lucide="check" class="w-4 h-4"></i>
+                        <span>Load Meals</span>
+                    </button>
+                </div>
+            </div>
+        </div>
+
+    </div>
+
+    <script>
+        // =========================================================================
+        // 1. SAMPLE HEALTHY MEALS DATA (Available out-of-the-box)
+        // =========================================================================
+        const SAMPLE_MEALS = [
+            {
+                id: 'sample-1',
+                filename: 'mediterranean_salmon_bowl.jpg',
+                title: 'Mediterranean Grilled Salmon Bowl',
+                bio: 'Wild-caught Atlantic salmon seared with olive oil and oregano, served over fluffy tri-color quinoa, cherry tomatoes, cucumber, Kalamata olives, and a lemon-herb tahini drizzle. Rich in Omega-3 fatty acids for heart and brain health.',
+                calories: 520,
+                protein: '38g',
+                carbs: '42g',
+                fats: '22g',
+                tags: ['High Protein', 'Omega-3', 'Gluten-Free'],
+                imageUrl: 'https://images.unsplash.com/photo-1467003909585-2f8a72700288?auto=format&fit=crop&w=800&q=80'
+            },
+            {
+                id: 'sample-2',
+                filename: 'avocado_poached_egg_toast.jpg',
+                title: 'Smashed Avocado & Poached Egg Sourdough',
+                bio: 'Artisanal whole-grain sourdough topped with creamy Hass avocado, two organic pasture-raised poached eggs, chili flakes, microgreens, and hemp seeds. Ideal post-workout breakfast for sustained morning energy.',
+                calories: 410,
+                protein: '21g',
+                carbs: '34g',
+                fats: '21g',
+                tags: ['Breakfast', 'Healthy Fats', 'Vegetarian'],
+                imageUrl: 'https://images.unsplash.com/photo-1525351484163-7529414342d8?auto=format&fit=crop&w=800&q=80'
+            },
+            {
+                id: 'sample-3',
+                filename: 'greek_chicken_souvlaki_salad.jpg',
+                title: 'Herb Chicken & Feta Power Salad',
+                bio: 'Lean marinated chicken breast skewers paired with crisp romaine, red onion, bell peppers, authentic barrel-aged Greek feta, and extra-virgin olive oil dressing. High satiety with low glycemic load.',
+                calories: 445,
+                protein: '44g',
+                carbs: '16g',
+                fats: '23g',
+                tags: ['Keto-Friendly', 'High Protein', 'Low Carb'],
+                imageUrl: 'https://images.unsplash.com/photo-1512621776951-a57141f2eefd?auto=format&fit=crop&w=800&q=80'
+            },
+            {
+                id: 'sample-4',
+                filename: 'berry_chia_protein_smoothie_bowl.jpg',
+                title: 'Antioxidant Berry & Chia Smoothie Bowl',
+                bio: 'Blended wild blueberries, strawberries, banana, and plant-based vanilla protein topped with crunchy almond slices, chia seeds, and coconut flakes. Packed with polyphenols and dietary fiber.',
+                calories: 360,
+                protein: '24g',
+                carbs: '48g',
+                fats: '9g',
+                tags: ['Vegan', 'Antioxidants', 'Pre-Workout'],
+                imageUrl: 'https://images.unsplash.com/photo-1590301157890-4810ed352733?auto=format&fit=crop&w=800&q=80'
+            },
+            {
+                id: 'sample-5',
+                filename: 'teriyaki_tofu_buddha_bowl.jpg',
+                title: 'Sesame Ginger Tofu Buddha Bowl',
+                bio: 'Crispy baked organic tofu glazed in low-sodium tamari and ginger, accompanied by steamed edamame, roasted sweet potato cubes, brown rice, and pickled red cabbage.',
+                calories: 470,
+                protein: '26g',
+                carbs: '56g',
+                fats: '15g',
+                tags: ['Plant-Based', 'High Fiber', 'Balanced'],
+                imageUrl: 'https://images.unsplash.com/photo-1546069901-ba9599a7e63c?auto=format&fit=crop&w=800&q=80'
+            },
+            {
+                id: 'sample-6',
+                filename: 'turkey_zucchini_pesto_pasta.jpg',
+                title: 'Lean Turkey & Zucchini Pesto Zoodles',
+                bio: 'Fresh spiralized zucchini noodles tossed with homemade basil-walnut pesto, lean ground turkey breast, and roasted cherry tomatoes. Light, refreshing, and rich in micronutrients.',
+                calories: 390,
+                protein: '36g',
+                carbs: '18g',
+                fats: '19g',
+                tags: ['Low Carb', 'Lean Meal', 'Dinner'],
+                imageUrl: 'https://images.unsplash.com/photo-1473093295043-cdd812d0e601?auto=format&fit=crop&w=800&q=80'
+            },
+            {
+                id: 'sample-7',
+                filename: 'lentil_spinach_warm_salad.jpg',
+                title: 'Warm Beluga Lentil & Baby Spinach Bowl',
+                bio: 'Protein-rich black beluga lentils simmered with garlic and bay leaf, folded into fresh baby spinach, roasted beets, walnuts, and a balsamic vinaigrette. Excellent plant-based iron source.',
+                calories: 430,
+                protein: '22g',
+                carbs: '52g',
+                fats: '14g',
+                tags: ['Vegan', 'Iron-Rich', 'Heart Healthy'],
+                imageUrl: 'https://images.unsplash.com/photo-1540420773420-3366772f4999?auto=format&fit=crop&w=800&q=80'
+            },
+            {
+                id: 'sample-8',
+                filename: 'greek_yogurt_honey_walnut_parfait.jpg',
+                title: 'Strained Greek Yogurt & Walnut Parfait',
+                bio: 'Thick 2% strained Greek yogurt layered with raw thyme honey, toasted California walnuts, cinnamon, and fresh figs. High in probiotics and slow-digesting casein protein.',
+                calories: 320,
+                protein: '23g',
+                carbs: '28g',
+                fats: '12g',
+                tags: ['Snack', 'Probiotics', 'Vegetarian'],
+                imageUrl: 'https://images.unsplash.com/photo-1488477181946-6428a0291777?auto=format&fit=crop&w=800&q=80'
+            }
+        ];
+
+        // =========================================================================
+        // 2. APPLICATION STATE
+        // =========================================================================
+        let meals = [...SAMPLE_MEALS];
+        let currentIndex = 0;
+        let likedMeals = [];
+        let swipeHistory = []; // Stores { index, direction, meal } for Undo
+        let isCustomDataset = false;
+
+        // Temporary staging variables for Import Modal
+        let stagedPhotosMap = new Map(); // normalized filename -> { url, originalName }
+        let stagedExcelRows = [];        // array of parsed Excel objects
+
+        // =========================================================================
+        // 3. INITIALIZATION
+        // =========================================================================
+        window.addEventListener('DOMContentLoaded', () => {
+            loadSavedFavoritesFromStorage();
+            renderCardStack();
+            updateFavoritesUI();
+            lucide.createIcons();
+        });
+
+        function loadSavedFavoritesFromStorage() {
+            try {
+                const saved = localStorage.getItem('nutriswipe_favorites_v1');
+                if (saved) {
+                    const parsed = JSON.parse(saved);
+                    // Only restore favorites whose images are not temporary blob URLs from an expired session
+                    likedMeals = parsed.filter(m => m.imageUrl && !m.imageUrl.startsWith('blob:'));
+                }
+            } catch (e) {
+                console.warn('Could not load saved favorites:', e);
+            }
+        }
+
+        function saveFavoritesToStorage() {
+            try {
+                // Persist non-blob items so sample/web favorites survive page refresh
+                const persistable = likedMeals.filter(m => !m.imageUrl.startsWith('blob:'));
+                localStorage.setItem('nutriswipe_favorites_v1', JSON.stringify(persistable));
+            } catch (e) {
+                console.warn('Could not save favorites:', e);
+            }
+        }
+
+        // =========================================================================
+        // 4. CARD STACK RENDERING & TINDER SWIPE PHYSICS (TOUCH + MOUSE)
+        // =========================================================================
+        function renderCardStack() {
+            const stackEl = document.getElementById('card-stack');
+            const emptyStateEl = document.getElementById('empty-deck-state');
+            const controlsEl = document.getElementById('swipe-controls');
+            const undoBtn = document.getElementById('btn-undo');
+
+            stackEl.innerHTML = '';
+            undoBtn.disabled = swipeHistory.length === 0;
+
+            if (currentIndex >= meals.length) {
+                emptyStateEl.classList.remove('hidden');
+                controlsEl.classList.add('opacity-40', 'pointer-events-none');
+                lucide.createIcons();
+                return;
+            }
+
+            emptyStateEl.classList.add('hidden');
+            controlsEl.classList.remove('opacity-40', 'pointer-events-none');
+
+            // Render up to 3 cards in the stack for smooth visual depth
+            const cardsToRender = meals.slice(currentIndex, currentIndex + 3).reverse();
+
+            cardsToRender.forEach((meal, revIdx) => {
+                const stackPosition = cardsToRender.length - 1 - revIdx; // 0 = top active card
+                const card = createCardElement(meal, stackPosition);
+                stackEl.appendChild(card);
+
+                if (stackPosition === 0) {
+                    attachSwipeGestures(card, meal);
+                }
+            });
+
+            lucide.createIcons();
+        }
+
+        function createCardElement(meal, stackPosition) {
+            const card = document.createElement('div');
+            card.className = 'swipe-card transition-transform duration-300';
+
+            // Subtle scale and vertical offset for cards behind the top card
+            if (stackPosition === 1) {
+                card.style.transform = 'scale(0.96) translateY(10px)';
+                card.style.zIndex = '5';
+            } else if (stackPosition === 2) {
+                card.style.transform = 'scale(0.92) translateY(20px)';
+                card.style.zIndex = '1';
+            } else {
+                card.style.zIndex = '10';
+            }
+
+            const tagsHtml = (meal.tags || []).slice(0, 3).map(tag =>
+                `<span class="px-2.5 py-0.5 rounded-full bg-white/20 backdrop-blur-md text-white text-[11px] font-semibold">${escapeHtml(tag)}</span>`
+            ).join('');
+
+            card.innerHTML = `
+                <!-- LIKE / NOPE Stamps -->
+                <div class="stamp stamp-like">LIKE</div>
+                <div class="stamp stamp-nope">NOPE</div>
+
+                <!-- Meal Image -->
+                <img src="${meal.imageUrl}" alt="${escapeHtml(meal.title)}" draggable="false"
+                     class="w-full h-full object-cover select-none pointer-events-none"
+                     onerror="this.src='https://placehold.co/600x800/059669/ffffff?text=${encodeURIComponent(meal.title)}'">
+
+                <!-- Top Calorie & Macro Pill -->
+                <div class="absolute top-4 left-4 right-4 flex items-center justify-between pointer-events-none z-10">
+                    <span class="px-3 py-1 rounded-full bg-black/45 backdrop-blur-md text-white text-xs font-bold flex items-center gap-1.5 shadow-xs">
+                        <i data-lucide="flame" class="w-3.5 h-3.5 text-amber-400"></i>
+                        ${meal.calories ? escapeHtml(String(meal.calories)) + ' kcal' : 'Healthy Choice'}
+                    </span>
+                    ${meal.protein ? `
+                    <span class="px-3 py-1 rounded-full bg-brand-600/90 backdrop-blur-md text-white text-xs font-bold shadow-xs">
+                        ${escapeHtml(String(meal.protein))} Protein
+                    </span>` : ''}
+                </div>
+
+                <!-- Bottom Info Overlay -->
+                <div class="card-gradient absolute inset-x-0 bottom-0 pt-24 pb-5 px-5 text-white flex flex-col justify-end pointer-events-none">
+                    <div class="flex flex-wrap gap-1.5 mb-2">
+                        ${tagsHtml}
+                    </div>
+                    <div class="flex items-end justify-between gap-2">
+                        <div class="min-w-0">
+                            <h2 class="text-2xl font-extrabold leading-tight tracking-tight drop-shadow-xs line-clamp-2">${escapeHtml(meal.title)}</h2>
+                            <p class="text-xs text-slate-200/90 mt-1.5 line-clamp-3 leading-relaxed">${escapeHtml(meal.bio)}</p>
+                        </div>
+                    </div>
+                </div>
+            `;
+
+            return card;
+        }
+
+        function attachSwipeGestures(card, meal) {
+            let startX = 0;
+            let startY = 0;
+            let currentX = 0;
+            let currentY = 0;
+            let isDragging = false;
+            let startTime = 0;
+
+            const likeStamp = card.querySelector('.stamp-like');
+            const nopeStamp = card.querySelector('.stamp-nope');
+
+            const onPointerDown = (e) => {
+                if (e.button && e.button !== 0) return; // Ignore right click
+                isDragging = true;
+                startTime = Date.now();
+                startX = e.type.includes('mouse') ? e.clientX : e.touches[0].clientX;
+                startY = e.type.includes('mouse') ? e.clientY : e.touches[0].clientY;
+                card.style.transition = 'none';
+            };
+
+            const onPointerMove = (e) => {
+                if (!isDragging) return;
+                const clientX = e.type.includes('mouse') ? e.clientX : e.touches[0].clientX;
+                const clientY = e.type.includes('mouse') ? e.clientY : e.touches[0].clientY;
+
+                currentX = clientX - startX;
+                currentY = clientY - startY;
+
+                const rotate = currentX * 0.055;
+                card.style.transform = `translate3d(${currentX}px, ${currentY * 0.35}px, 0) rotate(${rotate}deg)`;
+
+                // Fade in LIKE or NOPE stamp proportionally
+                const threshold = 95;
+                if (currentX > 15) {
+                    likeStamp.style.opacity = Math.min(currentX / threshold, 1);
+                    nopeStamp.style.opacity = 0;
+                } else if (currentX < -15) {
+                    nopeStamp.style.opacity = Math.min(Math.abs(currentX) / threshold, 1);
+                    likeStamp.style.opacity = 0;
+                } else {
+                    likeStamp.style.opacity = 0;
+                    nopeStamp.style.opacity = 0;
+                }
+            };
+
+            const onPointerUp = () => {
+                if (!isDragging) return;
+                isDragging = false;
+
+                const elapsed = Date.now() - startTime;
+                // Tap detection (opens full bio details)
+                if (Math.abs(currentX) < 8 && Math.abs(currentY) < 8 && elapsed < 260) {
+                    card.style.transform = '';
+                    openMealDetailModal(meal, 'discover');
+                    return;
+                }
+
+                const swipeThreshold = 100;
+                if (currentX > swipeThreshold) {
+                    completeSwipe(card, 'right', meal);
+                } else if (currentX < -swipeThreshold) {
+                    completeSwipe(card, 'left', meal);
+                } else {
+                    // Snap back to center
+                    card.style.transition = 'transform 0.35s cubic-bezier(0.175, 0.885, 0.32, 1.275)';
+                    card.style.transform = 'translate3d(0, 0, 0) rotate(0deg)';
+                    likeStamp.style.opacity = 0;
+                    nopeStamp.style.opacity = 0;
+                }
+
+                currentX = 0;
+                currentY = 0;
+            };
+
+            // Mouse events
+            card.addEventListener('mousedown', onPointerDown);
+            window.addEventListener('mousemove', onPointerMove);
+            window.addEventListener('mouseup', onPointerUp);
+
+            // Touch events
+            card.addEventListener('touchstart', onPointerDown, { passive: true });
+            card.addEventListener('touchmove', onPointerMove, { passive: true });
+            card.addEventListener('touchend', onPointerUp);
+        }
+
+        // Programmatic swipe via bottom buttons
+        function triggerSwipe(direction) {
+            if (currentIndex >= meals.length) return;
+            const stackEl = document.getElementById('card-stack');
+            const cards = stackEl.querySelectorAll('.swipe-card');
+            const topCard = cards[cards.length - 1];
+            if (!topCard) return;
+
+            const meal = meals[currentIndex];
+            const stamp = topCard.querySelector(direction === 'right' ? '.stamp-like' : '.stamp-nope');
+            if (stamp) stamp.style.opacity = 1;
+
+            completeSwipe(topCard, direction, meal);
+        }
+
+        function completeSwipe(card, direction, meal) {
+            const flyX = direction === 'right' ? window.innerWidth * 1.3 : -window.innerWidth * 1.3;
+            const flyRotate = direction === 'right' ? 24 : -24;
+
+            card.style.transition = 'transform 0.38s ease-out, opacity 0.32s ease-out';
+            card.style.transform = `translate3d(${flyX}px, 40px, 0) rotate(${flyRotate}deg)`;
+            card.style.opacity = '0.4';
+
+            swipeHistory.push({ index: currentIndex, direction, meal });
+            currentIndex++;
+
+            if (direction === 'right') {
+                addMealToFavorites(meal);
+                showToast(`Saved "${meal.title}" to Favorites`, '💚');
+            }
+
+            setTimeout(() => {
+                renderCardStack();
+            }, 240);
+        }
+
+        function undoSwipe() {
+            if (swipeHistory.length === 0) return;
+            const last = swipeHistory.pop();
+            currentIndex = last.index;
+
+            if (last.direction === 'right') {
+                likedMeals = likedMeals.filter(m => m.id !== last.meal.id);
+                saveFavoritesToStorage();
+                updateFavoritesUI();
+            }
+
+            showToast(`Restored "${last.meal.title}"`, '↩️');
+            renderCardStack();
+        }
+
+        function resetDeck() {
+            currentIndex = 0;
+            swipeHistory = [];
+            renderCardStack();
+            showToast('Deck restarted', '🔄');
+        }
+
+        // =========================================================================
+        // 5. FAVORITES MANAGEMENT & UI
+        // =========================================================================
+        function addMealToFavorites(meal) {
+            if (!likedMeals.some(m => m.id === meal.id)) {
+                likedMeals.unshift(meal);
+                saveFavoritesToStorage();
+                updateFavoritesUI(true);
+            }
+        }
+
+        function removeMealFromFavorites(mealId, event) {
+            if (event) event.stopPropagation();
+            likedMeals = likedMeals.filter(m => m.id !== mealId);
+            saveFavoritesToStorage();
+            updateFavoritesUI();
+            showToast('Removed from Favorites', '🗑️');
+        }
+
+        function clearAllFavorites() {
+            likedMeals = [];
+            saveFavoritesToStorage();
+            updateFavoritesUI();
+            showToast('All favorites cleared', '🧹');
+        }
+
+        function updateFavoritesUI(animateBadge = false) {
+            const badge = document.getElementById('fav-badge');
+            const subtitle = document.getElementById('favorites-subtitle');
+            const emptyEl = document.getElementById('empty-favorites-state');
+            const gridEl = document.getElementById('favorites-grid');
+            const exportBtn = document.getElementById('btn-export-favs');
+            const clearBtn = document.getElementById('btn-clear-favs');
+
+            const count = likedMeals.length;
+            subtitle.textContent = `${count} ${count === 1 ? 'meal' : 'meals'} saved`;
+
+            if (count > 0) {
+                badge.textContent = count;
+                badge.classList.remove('hidden');
+                if (animateBadge) {
+                    badge.classList.remove('animate-pop');
+                    void badge.offsetWidth;
+                    badge.classList.add('animate-pop');
+                }
+                emptyEl.classList.add('hidden');
+                gridEl.classList.remove('hidden');
+                exportBtn.classList.remove('hidden');
+                clearBtn.classList.remove('hidden');
+            } else {
+                badge.classList.add('hidden');
+                emptyEl.classList.remove('hidden');
+                gridEl.classList.add('hidden');
+                exportBtn.classList.add('hidden');
+                clearBtn.classList.add('hidden');
+            }
+
+            gridEl.innerHTML = likedMeals.map(meal => `
+                <div onclick="openFavoriteById('${meal.id}')" class="group relative bg-white rounded-2xl overflow-hidden border border-slate-200/80 shadow-xs hover:shadow-md transition cursor-pointer flex flex-col">
+                    <div class="relative h-36 w-full bg-slate-100 overflow-hidden">
+                        <img src="${meal.imageUrl}" alt="${escapeHtml(meal.title)}" class="w-full h-full object-cover group-hover:scale-105 transition duration-300"
+                             onerror="this.src='https://placehold.co/400x300/059669/ffffff?text=Meal'">
+                        <button onclick="removeMealFromFavorites('${meal.id}', event)" class="absolute top-2 right-2 w-7 h-7 rounded-full bg-black/55 hover:bg-rose-600 text-white backdrop-blur-xs flex items-center justify-center transition" title="Remove">
+                            <i data-lucide="x" class="w-3.5 h-3.5"></i>
+                        </button>
+                        ${meal.calories ? `
+                        <span class="absolute bottom-2 left-2 px-2 py-0.5 rounded-md bg-black/60 backdrop-blur-xs text-white text-[10px] font-bold">
+                            ${escapeHtml(String(meal.calories))} kcal
+                        </span>` : ''}
+                    </div>
+                    <div class="p-2.5 flex-1 flex flex-col justify-between">
+                        <h4 class="text-xs font-bold text-slate-800 line-clamp-2 leading-snug">${escapeHtml(meal.title)}</h4>
+                        <p class="text-[11px] text-slate-500 line-clamp-2 mt-1">${escapeHtml(meal.bio)}</p>
+                    </div>
+                </div>
+            `).join('');
+
+            lucide.createIcons();
+        }
+
+        function openFavoriteById(mealId) {
+            const meal = likedMeals.find(m => m.id === mealId);
+            if (meal) {
+                openMealDetailModal(meal, 'favorites');
+            }
+        }
+
+        function exportFavoritesToExcel() {
+            if (likedMeals.length === 0) return;
+
+            const rows = likedMeals.map(m => ({
+                filename: m.filename || '',
+                title: m.title,
+                calories: m.calories || '',
+                protein: m.protein || '',
+                carbs: m.carbs || '',
+                fats: m.fats || '',
+                tags: (m.tags || []).join(', '),
+                bio: m.bio
+            }));
+
+            const worksheet = XLSX.utils.json_to_sheet(rows);
+            const workbook = XLSX.utils.book_new();
+            XLSX.utils.book_append_sheet(workbook, worksheet, 'Liked Meals');
+            XLSX.writeFile(workbook, 'NutriSwipe_Liked_Meals.xlsx');
+            showToast('Exported Liked Meals to Excel!', '📊');
+        }
+
+        // =========================================================================
+        // 6. TAB NAVIGATION (DISCOVER <-> FAVORITES)
+        // =========================================================================
+        function switchTab(tabName) {
+            const discoverView = document.getElementById('view-discover');
+            const favoritesView = document.getElementById('view-favorites');
+            const tabDiscover = document.getElementById('tab-discover');
+            const tabFavorites = document.getElementById('tab-favorites');
+
+            if (tabName === 'discover') {
+                discoverView.classList.remove('hidden');
+                favoritesView.classList.add('hidden');
+                tabDiscover.classList.add('text-brand-600');
+                tabDiscover.classList.remove('text-slate-400');
+                tabFavorites.classList.remove('text-brand-600');
+                tabFavorites.classList.add('text-slate-400');
+            } else {
+                discoverView.classList.add('hidden');
+                favoritesView.classList.remove('hidden');
+                tabFavorites.classList.add('text-brand-600');
+                tabFavorites.classList.remove('text-slate-400');
+                tabDiscover.classList.remove('text-brand-600');
+                tabDiscover.classList.add('text-slate-400');
+                updateFavoritesUI();
+            }
+        }
+
+        // =========================================================================
+        // 7. MEAL DETAILS MODAL
+        // =========================================================================
+        function openCurrentMealDetails() {
+            if (currentIndex < meals.length) {
+                openMealDetailModal(meals[currentIndex], 'discover');
+            }
+        }
+
+        function openMealDetailModal(meal, source) {
+            const modal = document.getElementById('meal-detail-modal');
+            document.getElementById('detail-img').src = meal.imageUrl;
+            document.getElementById('detail-title').textContent = meal.title;
+            document.getElementById('detail-calories').textContent = meal.calories ? `${meal.calories} kcal` : 'Healthy Meal';
+            document.getElementById('detail-filename').innerHTML = `<i data-lucide="image" class="w-3 h-3"></i> <span>${escapeHtml(meal.filename || 'photo.jpg')}</span>`;
+            document.getElementById('detail-protein').textContent = meal.protein || '—';
+            document.getElementById('detail-carbs').textContent = meal.carbs || '—';
+            document.getElementById('detail-fats').textContent = meal.fats || '—';
+            document.getElementById('detail-bio').textContent = meal.bio || 'No description provided.';
+
+            const tagsEl = document.getElementById('detail-tags');
+            tagsEl.innerHTML = (meal.tags || []).map(t =>
+                `<span class="px-2.5 py-1 rounded-full bg-black/55 backdrop-blur-md text-white text-[11px] font-semibold">${escapeHtml(t)}</span>`
+            ).join('');
+
+            const footerEl = document.getElementById('detail-modal-footer');
+            if (source === 'discover') {
+                footerEl.innerHTML = `
+                    <button onclick="closeDetailModal(); triggerSwipe('left');" class="flex-1 py-3 rounded-xl bg-rose-50 hover:bg-rose-100 text-rose-600 font-bold text-sm transition flex items-center justify-center gap-2">
+                        <i data-lucide="x" class="w-4 h-4"></i> Pass
+                    </button>
+                    <button onclick="closeDetailModal(); triggerSwipe('right');" class="flex-1 py-3 rounded-xl bg-brand-600 hover:bg-brand-700 text-white font-bold text-sm shadow-md transition flex items-center justify-center gap-2">
+                        <i data-lucide="heart" class="w-4 h-4 fill-current"></i> Like Meal
+                    </button>
+                `;
+            } else {
+                footerEl.innerHTML = `
+                    <button onclick="removeMealFromFavorites('${meal.id}'); closeDetailModal();" class="flex-1 py-3 rounded-xl bg-rose-50 hover:bg-rose-100 text-rose-600 font-bold text-sm transition flex items-center justify-center gap-2">
+                        <i data-lucide="trash-2" class="w-4 h-4"></i> Remove
+                    </button>
+                    <button onclick="closeDetailModal()" class="flex-1 py-3 rounded-xl bg-slate-800 hover:bg-slate-900 text-white font-bold text-sm transition">
+                        Done
+                    </button>
+                `;
+            }
+
+            modal.classList.remove('hidden');
+            lucide.createIcons();
+        }
+
+        function closeDetailModal() {
+            document.getElementById('meal-detail-modal').classList.add('hidden');
+        }
+
+        // =========================================================================
+        // 8. CUSTOM FOLDER + EXCEL IMPORTER (SHEETJS)
+        // =========================================================================
+        function openImportModal() {
+            document.getElementById('import-modal').classList.remove('hidden');
+            lucide.createIcons();
+        }
+
+        function closeImportModal() {
+            document.getElementById('import-modal').classList.add('hidden');
+        }
+
+        // Normalize filenames so "Chicken_Bowl.JPG" and "chicken_bowl" match reliably
+        function normalizeFilename(name) {
+            if (!name) return '';
+            const base = String(name).trim().split('/').pop().split('\\').pop();
+            return base.toLowerCase();
+        }
+
+        function stripExtension(filename) {
+            return filename.replace(/\.[^/.]+$/, '');
+        }
+
+        function handlePhotoFolderSelect(event) {
+            const files = Array.from(event.target.files || []);
+            const imageFiles = files.filter(f => f.type.startsWith('image/') || /\.(jpg|jpeg|png|webp|gif)$/i.test(f.name));
+
+            stagedPhotosMap.clear();
+            imageFiles.forEach(file => {
+                const normFull = normalizeFilename(file.name);
+                const normNoExt = stripExtension(normFull);
+                const objectUrl = URL.createObjectURL(file);
+
+                stagedPhotosMap.set(normFull, { url: objectUrl, originalName: file.name });
+                if (!stagedPhotosMap.has(normNoExt)) {
+                    stagedPhotosMap.set(normNoExt, { url: objectUrl, originalName: file.name });
+                }
+            });
+
+            const statusEl = document.getElementById('photo-status');
+            const labelEl = document.getElementById('folder-input-label');
+
+            if (imageFiles.length > 0) {
+                labelEl.textContent = `${imageFiles.length} photos selected`;
+                statusEl.textContent = `✓ Ready: ${imageFiles.length} food images loaded from folder.`;
+                statusEl.className = 'text-[11px] font-semibold text-brand-600 mt-2';
+            } else {
+                labelEl.textContent = 'Choose Folder or Multiple Photos...';
+                statusEl.textContent = 'No image files found in the selected folder.';
+                statusEl.className = 'text-[11px] font-semibold text-rose-500 mt-2';
+            }
+
+            checkImportReady();
+        }
+
+        function handleExcelFileSelect(event) {
+            const file = event.target.files[0];
+            if (!file) return;
+
+            const statusEl = document.getElementById('excel-status');
+            const labelEl = document.getElementById('excel-input-label');
+            labelEl.textContent = file.name;
+
+            const reader = new FileReader();
+            reader.onload = (e) => {
+                try {
+                    const data = new Uint8Array(e.target.result);
+                    const workbook = XLSX.read(data, { type: 'array' });
+                    const firstSheetName = workbook.SheetNames[0];
+                    const worksheet = workbook.Sheets[firstSheetName];
+                    const jsonRows = XLSX.utils.sheet_to_json(worksheet, { defval: '' });
+
+                    stagedExcelRows = jsonRows;
+                    statusEl.textContent = `✓ Parsed ${jsonRows.length} meal rows from "${firstSheetName}".`;
+                    statusEl.className = 'text-[11px] font-semibold text-brand-600 mt-2';
+                } catch (err) {
+                    stagedExcelRows = [];
+                    statusEl.textContent = `✕ Error reading Excel file: ${err.message}`;
+                    statusEl.className = 'text-[11px] font-semibold text-rose-500 mt-2';
+                }
+                checkImportReady();
+            };
+            reader.readAsArrayBuffer(file);
+        }
+
+        function checkImportReady() {
+            const btn = document.getElementById('btn-apply-import');
+            // Enable if user uploaded either Excel + Photos, or just Photos, or just Excel
+            btn.disabled = (stagedPhotosMap.size === 0 && stagedExcelRows.length === 0);
+        }
+
+        function applyImportedDataset() {
+            const customMeals = [];
+
+            if (stagedExcelRows.length > 0) {
+                stagedExcelRows.forEach((row, idx) => {
+                    // Case-insensitive column lookup
+                    const getCol = (candidates) => {
+                        for (const key of Object.keys(row)) {
+                            if (candidates.includes(key.trim().toLowerCase())) {
+                                return row[key];
+                            }
+                        }
+                        return '';
+                    };
+
+                    const rawFilename = String(getCol(['filename', 'file', 'photo', 'image', 'image_name', 'name'])).trim();
+                    const bio = String(getCol(['bio', 'description', 'desc', 'notes', 'details', 'recipe'])).trim();
+                    const titleCol = String(getCol(['title', 'meal', 'meal_name', 'dish'])).trim();
+                    const calories = getCol(['calories', 'kcal', 'cal']);
+                    const protein = getCol(['protein', 'prot']);
+                    const carbs = getCol(['carbs', 'carbohydrates']);
+                    const fats = getCol(['fats', 'fat']);
+                    const tagsRaw = String(getCol(['tags', 'tag', 'category', 'diet'])).trim();
+
+                    if (!rawFilename && !titleCol && !bio) return;
+
+                    const normFull = normalizeFilename(rawFilename);
+                    const normNoExt = stripExtension(normFull);
+                    const matchedPhoto = stagedPhotosMap.get(normFull) || stagedPhotosMap.get(normNoExt);
+
+                    // Generate a clean human-readable title if 'title' column wasn't provided
+                    const fallbackTitle = stripExtension(rawFilename || `Meal #${idx + 1}`)
+                        .replace(/[_-]+/g, ' ')
+                        .replace(/\b\w/g, c => c.toUpperCase());
+
+                    customMeals.push({
+                        id: `custom-${Date.now()}-${idx}`,
+                        filename: matchedPhoto ? matchedPhoto.originalName : (rawFilename || `meal_${idx + 1}.jpg`),
+                        title: titleCol || fallbackTitle,
+                        bio: bio || 'Balanced nutritious meal matched from your Excel sheet.',
+                        calories: calories || '',
+                        protein: protein ? (String(protein).endsWith('g') ? protein : `${protein}g`) : '',
+                        carbs: carbs ? (String(carbs).endsWith('g') ? carbs : `${carbs}g`) : '',
+                        fats: fats ? (String(fats).endsWith('g') ? fats : `${fats}g`) : '',
+                        tags: tagsRaw ? tagsRaw.split(',').map(t => t.trim()).filter(Boolean) : ['Custom Menu'],
+                        imageUrl: matchedPhoto
+                            ? matchedPhoto.url
+                            : `https://placehold.co/600x800/059669/ffffff?text=${encodeURIComponent(titleCol || fallbackTitle)}`
+                    });
+                });
+            } else if (stagedPhotosMap.size > 0) {
+                // If user only selected photos without Excel, create cards directly from filenames
+                const seenUrls = new Set();
+                let idx = 0;
+                stagedPhotosMap.forEach((photoObj) => {
+                    if (seenUrls.has(photoObj.url)) return;
+                    seenUrls.add(photoObj.url);
+                    idx++;
+
+                    const cleanTitle = stripExtension(photoObj.originalName)
+                        .replace(/[_-]+/g, ' ')
+                        .replace(/\b\w/g, c => c.toUpperCase());
+
+                    customMeals.push({
+                        id: `photo-${Date.now()}-${idx}`,
+                        filename: photoObj.originalName,
+                        title: cleanTitle,
+                        bio: 'Uploaded from your local meal photo folder.',
+                        calories: '',
+                        protein: '',
+                        carbs: '',
+                        fats: '',
+                        tags: ['Local Photo'],
+                        imageUrl: photoObj.url
+                    });
+                });
+            }
+
+            if (customMeals.length === 0) {
+                showToast('No valid meals found to load.', '⚠️');
+                return;
+            }
+
+            meals = customMeals;
+            currentIndex = 0;
+            swipeHistory = [];
+            isCustomDataset = true;
+
+            document.getElementById('dataset-badge').textContent = `Custom Menu (${meals.length} meals)`;
+            closeImportModal();
+            switchTab('discover');
+            renderCardStack();
+            showToast(`Loaded ${meals.length} custom meals!`, '🥗');
+        }
+
+        function restoreSampleMeals() {
+            meals = [...SAMPLE_MEALS];
+            currentIndex = 0;
+            swipeHistory = [];
+            isCustomDataset = false;
+            document.getElementById('dataset-badge').textContent = `Sample Menu (${meals.length} meals)`;
+            closeImportModal();
+            switchTab('discover');
+            renderCardStack();
+            showToast('Restored built-in sample menu', '✨');
+        }
+
+        // Generates and downloads a ready-to-use Excel template
+        function downloadSampleExcel() {
+            const templateData = [
+                {
+                    filename: 'salmon_quinoa.jpg',
+                    title: 'Grilled Salmon & Quinoa Bowl',
+                    bio: 'Wild salmon fillet with lemon herb quinoa, avocado, and steamed broccoli. High in Omega-3s.',
+                    calories: 510,
+                    protein: '39g',
+                    carbs: '40g',
+                    fats: '21g',
+                    tags: 'High Protein, Omega-3, Dinner'
+                },
+                {
+                    filename: 'chicken_avocado_wrap.jpg',
+                    title: 'Grilled Chicken & Avocado Whole-Wheat Wrap',
+                    bio: 'Sliced grilled chicken breast, fresh avocado, baby spinach, and Greek yogurt ranch in a whole-grain tortilla.',
+                    calories: 440,
+                    protein: '36g',
+                    carbs: '38g',
+                    fats: '16g',
+                    tags: 'Lunch, Lean Protein'
+                },
+                {
+                    filename: 'oatmeal_berries.jpg',
+                    title: 'Overnight Oats with Blueberries & Chia',
+                    bio: 'Rolled oats soaked in almond milk with chia seeds, cinnamon, and fresh organic blueberries.',
+                    calories: 350,
+                    protein: '14g',
+                    carbs: '54g',
+                    fats: '9g',
+                    tags: 'Breakfast, Vegan, High Fiber'
+                }
+            ];
+
+            const ws = XLSX.utils.json_to_sheet(templateData);
+            const wb = XLSX.utils.book_new();
+            XLSX.utils.book_append_sheet(wb, ws, 'Meals');
+            XLSX.writeFile(wb, 'NutriSwipe_Template.xlsx');
+            showToast('Downloaded NutriSwipe_Template.xlsx', '📥');
+        }
+
+        // =========================================================================
+        // 9. UTILITIES (TOAST & HTML ESCAPING)
+        // =========================================================================
+        let toastTimer = null;
+        function showToast(message, icon = '✨') {
+            const toast = document.getElementById('toast');
+            document.getElementById('toast-msg').textContent = message;
+            document.getElementById('toast-icon').textContent = icon;
+
+            toast.classList.remove('opacity-0', '-translate-y-2');
+            toast.classList.add('opacity-100', 'translate-y-0');
+
+            clearTimeout(toastTimer);
+            toastTimer = setTimeout(() => {
+                toast.classList.remove('opacity-100', 'translate-y-0');
+                toast.classList.add('opacity-0', '-translate-y-2');
+            }, 2300);
+        }
+
+        function escapeHtml(str) {
+            return String(str)
+                .replace(/&/g, '&amp;')
+                .replace(/</g, '&lt;')
+                .replace(/>/g, '&gt;')
+                .replace(/"/g, '&quot;')
+                .replace(/'/g, '&#039;');
+        }
+    </script>
+</body>
+</html>
