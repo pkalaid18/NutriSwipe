@@ -1,0 +1,746 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>NutriSwipe — Discover Healthy Meals</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+  <style>
+    * {
+      box-sizing: border-box;
+      -webkit-tap-highlight-color: transparent;
+      user-select: none;
+    }
+    body {
+      font-family: 'Plus Jakarta Sans', sans-serif;
+      background-color: #f8fafc;
+      color: #0f172a;
+      margin: 0;
+      padding: 0;
+      overflow-x: hidden;
+    }
+    .app-shell {
+      max-width: 440px;
+      height: 100dvh;
+      margin: 0 auto;
+      background: #ffffff;
+      display: flex;
+      flex-direction: column;
+      position: relative;
+      box-shadow: 0 20px 50px rgba(15, 23, 42, 0.08);
+      overflow: hidden;
+    }
+    .card-stack {
+      position: relative;
+      flex: 1;
+      width: 100%;
+      padding: 12px 16px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      overflow: hidden;
+    }
+    .meal-card {
+      position: absolute;
+      width: calc(100% - 32px);
+      height: calc(100% - 16px);
+      border-radius: 26px;
+      overflow: hidden;
+      background: #1e293b;
+      box-shadow: 0 14px 34px rgba(15, 23, 42, 0.16);
+      touch-action: none;
+      cursor: grab;
+      will-change: transform, opacity;
+      transition: transform 0.35s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.3s ease;
+    }
+    .meal-card.dragging {
+      transition: none;
+      cursor: grabbing;
+    }
+    .meal-card img {
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+      pointer-events: none;
+    }
+    .card-gradient {
+      position: absolute;
+      inset: 0;
+      background: linear-gradient(
+        to top,
+        rgba(9, 13, 22, 0.94) 0%,
+        rgba(9, 13, 22, 0.58) 42%,
+        rgba(9, 13, 22, 0.05) 75%,
+        rgba(9, 13, 22, 0.2) 100%
+      );
+      pointer-events: none;
+    }
+    .stamp {
+      position: absolute;
+      top: 32px;
+      padding: 6px 18px;
+      border-radius: 12px;
+      font-size: 28px;
+      font-weight: 800;
+      letter-spacing: 3px;
+      text-transform: uppercase;
+      border: 4px solid;
+      opacity: 0;
+      pointer-events: none;
+      z-index: 20;
+    }
+    .stamp-like {
+      left: 24px;
+      color: #22c55e;
+      border-color: #22c55e;
+      transform: rotate(-14deg);
+      background: rgba(15, 23, 42, 0.35);
+      backdrop-filter: blur(4px);
+    }
+    .stamp-nope {
+      right: 24px;
+      color: #ef4444;
+      border-color: #ef4444;
+      transform: rotate(14deg);
+      background: rgba(15, 23, 42, 0.35);
+      backdrop-filter: blur(4px);
+    }
+    .no-scrollbar::-webkit-scrollbar {
+      display: none;
+    }
+    .no-scrollbar {
+      -ms-overflow-style: none;
+      scrollbar-width: none;
+    }
+  </style>
+</head>
+<body>
+  <div class="app-shell">
+    <!-- Top Header -->
+    <header class="px-5 pt-4 pb-2 flex items-center justify-between bg-white z-20 shrink-0">
+      <div class="flex items-center gap-2.5">
+        <div class="w-9 h-9 rounded-xl bg-gradient-to-tr from-emerald-500 to-teal-400 flex items-center justify-center text-white shadow-md shadow-emerald-500/25">
+          <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2.4" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M12 3v1m0 16v1m9-9h-1M4 12H3m15.364 6.364l-.707-.707M6.343 6.343l-.707-.707m12.728 0l-.707.707M6.343 17.657l-.707.707M16 12a4 4 0 11-8 0 4 4 0 018 0z" />
+          </svg>
+        </div>
+        <div>
+          <h1 class="text-lg font-extrabold tracking-tight text-slate-900 leading-none">NutriSwipe</h1>
+          <p class="text-[11px] font-medium text-slate-400 mt-0.5">Healthy Meal Matcher</p>
+        </div>
+      </div>
+
+      <span id="deckCounter" class="text-xs font-bold px-3 py-1.5 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200/70">
+        8 meals left
+      </span>
+    </header>
+
+    <!-- VIEW 1: DISCOVER (SWIPE DECK) -->
+    <main id="discoverView" class="flex-1 flex flex-col overflow-hidden">
+      <div class="card-stack" id="cardStack"></div>
+
+      <!-- Bottom Action Buttons -->
+      <div class="px-6 pt-2 pb-4 flex items-center justify-center gap-4 shrink-0 bg-white">
+        <button id="btnUndo" title="Rewind last swipe" class="w-12 h-12 rounded-full bg-white border border-slate-200 text-amber-500 shadow-sm flex items-center justify-center hover:scale-105 active:scale-95 transition disabled:opacity-35 disabled:pointer-events-none">
+          <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2.4" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M9 15L3 9m0 0l6-6M3 9h12a6 6 0 010 12h-3" />
+          </svg>
+        </button>
+
+        <button id="btnNope" title="Pass" class="w-16 h-16 rounded-full bg-white border border-rose-100 text-rose-500 shadow-lg shadow-rose-500/10 flex items-center justify-center hover:scale-105 active:scale-95 transition">
+          <svg class="w-8 h-8" fill="none" stroke="currentColor" stroke-width="2.8" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12" />
+          </svg>
+        </button>
+
+        <button id="btnInfo" title="Nutrition & Details" class="w-12 h-12 rounded-full bg-white border border-slate-200 text-sky-500 shadow-sm flex items-center justify-center hover:scale-105 active:scale-95 transition">
+          <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2.4" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M13 16h-1v-4h-1m1-4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
+          </svg>
+        </button>
+
+        <button id="btnLike" title="Like Meal" class="w-16 h-16 rounded-full bg-gradient-to-tr from-emerald-500 to-teal-400 text-white shadow-lg shadow-emerald-500/30 flex items-center justify-center hover:scale-105 active:scale-95 transition">
+          <svg class="w-8 h-8" fill="currentColor" viewBox="0 0 24 24">
+            <path d="M11.645 20.91l-.007-.003-.022-.012a15.247 15.247 0 01-.383-.218 25.18 25.18 0 01-4.244-3.17C4.688 15.36 2.25 12.174 2.25 8.25 2.25 5.322 4.714 3 7.688 3A5.5 5.5 0 0112 5.052 5.5 5.5 0 0116.313 3c2.973 0 5.437 2.322 5.437 5.25 0 3.925-2.438 7.111-4.739 9.256a25.175 25.175 0 01-4.244 3.17 15.247 15.247 0 01-.383.219l-.022.012-.007.004-.003.001a.752.752 0 01-.704 0l-.003-.001z" />
+          </svg>
+        </button>
+      </div>
+    </main>
+
+    <!-- VIEW 2: FAVORITES -->
+    <section id="favoritesView" class="hidden flex-1 flex-col overflow-hidden bg-slate-50/70">
+      <div class="px-5 pt-3 pb-3 flex items-center justify-between border-b border-slate-100 bg-white shrink-0">
+        <div>
+          <h2 class="text-base font-extrabold text-slate-900">Liked Meals</h2>
+          <p id="favSubtitle" class="text-xs text-slate-500">Your saved nutrition picks</p>
+        </div>
+        <button id="btnExportFavs" class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-emerald-600 text-white text-xs font-bold shadow-sm hover:bg-emerald-700 active:scale-95 transition">
+          <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2.3" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4" />
+          </svg>
+          Export .xlsx
+        </button>
+      </div>
+
+      <div id="favoritesGrid" class="flex-1 overflow-y-auto no-scrollbar p-4 grid grid-cols-2 gap-3 content-start"></div>
+    </section>
+
+    <!-- Bottom Navigation Bar -->
+    <nav class="h-16 bg-white border-t border-slate-100 px-8 flex items-center justify-around shrink-0 z-20">
+      <button id="navDiscover" class="flex flex-col items-center justify-center gap-1 text-emerald-600 font-bold transition">
+        <svg class="w-6 h-6" fill="currentColor" viewBox="0 0 24 24">
+          <path fill-rule="evenodd" d="M12.963 2.286a.75.75 0 00-1.071-.136 9.742 9.742 0 00-3.539 6.177A7.547 7.547 0 016.648 6.61a.75.75 0 00-1.152-.082A9 9 0 1015.68 4.534a7.46 7.46 0 01-2.717-2.248zM15.75 14.25a3.75 3.75 0 11-7.313-1.172c.628.465 1.35.81 2.133 1a5.99 5.99 0 011.925-3.545 3.75 3.75 0 013.255 3.717z" clip-rule="evenodd" />
+        </svg>
+        <span class="text-[11px]">Discover</span>
+      </button>
+
+      <button id="navFavorites" class="relative flex flex-col items-center justify-center gap-1 text-slate-400 hover:text-slate-600 font-semibold transition">
+        <div class="relative">
+          <svg class="w-6 h-6" fill="currentColor" viewBox="0 0 24 24">
+            <path d="M11.645 20.91l-.007-.003-.022-.012a15.247 15.247 0 01-.383-.218 25.18 25.18 0 01-4.244-3.17C4.688 15.36 2.25 12.174 2.25 8.25 2.25 5.322 4.714 3 7.688 3A5.5 5.5 0 0112 5.052 5.5 5.5 0 0116.313 3c2.973 0 5.437 2.322 5.437 5.25 0 3.925-2.438 7.111-4.739 9.256a25.175 25.175 0 01-4.244 3.17 15.247 15.247 0 01-.383.219l-.022.012-.007.004-.003.001a.752.752 0 01-.704 0l-.003-.001z" />
+          </svg>
+          <span id="favBadge" class="hidden absolute -top-1.5 -right-2.5 min-w-[18px] h-[18px] px-1 rounded-full bg-rose-500 text-white text-[10px] font-extrabold flex items-center justify-center">0</span>
+        </div>
+        <span class="text-[11px]">Favorites</span>
+      </button>
+    </nav>
+
+    <!-- MEAL DETAILS MODAL -->
+    <div id="detailModal" class="hidden fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4">
+      <div class="bg-white w-full max-w-[440px] max-h-[88dvh] rounded-t-3xl sm:rounded-3xl overflow-hidden flex flex-col shadow-2xl">
+        <div class="relative h-64 shrink-0 bg-slate-900">
+          <img id="detailImg" src="" alt="" class="w-full h-full object-cover" />
+          <button id="closeDetailModal" class="absolute top-4 right-4 w-9 h-9 rounded-full bg-slate-900/65 text-white flex items-center justify-center backdrop-blur-md hover:bg-slate-900">
+            <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2.4" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12" />
+            </svg>
+          </button>
+          <div class="absolute bottom-3 left-4 right-4 flex items-center gap-2">
+            <span id="detailCalBadge" class="px-3 py-1 rounded-full bg-emerald-500 text-white text-xs font-extrabold shadow"></span>
+            <span id="detailFileBadge" class="px-2.5 py-1 rounded-full bg-slate-900/70 text-slate-200 text-[11px] font-medium backdrop-blur-sm truncate"></span>
+          </div>
+        </div>
+        <div class="p-5 overflow-y-auto space-y-4">
+          <div>
+            <h3 id="detailTitle" class="text-xl font-extrabold text-slate-900"></h3>
+            <div id="detailTags" class="flex flex-wrap gap-1.5 mt-2"></div>
+          </div>
+
+          <div class="grid grid-cols-3 gap-2.5 bg-slate-50 p-3 rounded-2xl border border-slate-100 text-center">
+            <div>
+              <p class="text-[11px] font-semibold text-slate-400 uppercase">Protein</p>
+              <p id="detailProtein" class="text-base font-extrabold text-slate-800 mt-0.5">-</p>
+            </div>
+            <div class="border-x border-slate-200/80">
+              <p class="text-[11px] font-semibold text-slate-400 uppercase">Carbs</p>
+              <p id="detailCarbs" class="text-base font-extrabold text-slate-800 mt-0.5">-</p>
+            </div>
+            <div>
+              <p class="text-[11px] font-semibold text-slate-400 uppercase">Fats</p>
+              <p id="detailFats" class="text-base font-extrabold text-slate-800 mt-0.5">-</p>
+            </div>
+          </div>
+
+          <div>
+            <h4 class="text-xs font-bold uppercase tracking-wider text-slate-400 mb-1.5">Meal Bio & Nutrition Notes</h4>
+            <p id="detailBio" class="text-sm text-slate-600 leading-relaxed whitespace-pre-line"></p>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    const DEFAULT_MEALS = [
+      {
+        id: "m1",
+        filename: "salmon_avocado_bowl.jpg",
+        title: "Grilled Salmon & Avocado Power Bowl",
+        calories: 540,
+        protein: "38g",
+        carbs: "42g",
+        fats: "24g",
+        tags: ["High Protein", "Omega-3", "Gluten-Free"],
+        bio: "Wild-caught grilled salmon fillet over warm tri-color quinoa, creamy Hass avocado, edamame, cucumber ribbons, and a light sesame-ginger dressing. Ideal for post-workout muscle recovery and sustained afternoon energy.",
+        image: "https://images.unsplash.com/photo-1546069901-ba9599a7e63c?auto=format&fit=crop&w=900&q=80"
+      },
+      {
+        id: "m2",
+        filename: "mediterranean_chicken_salad.jpg",
+        title: "Mediterranean Herb Chicken Bowl",
+        calories: 460,
+        protein: "44g",
+        carbs: "28g",
+        fats: "18g",
+        tags: ["Lean Protein", "Mediterranean", "Low Sugar"],
+        bio: "Oregano and lemon marinated chicken breast paired with cherry tomatoes, Kalamata olives, crisp romaine, feta crumbles, and cold-pressed extra virgin olive oil.",
+        image: "https://images.unsplash.com/photo-1512621776951-a57141f2eefd?auto=format&fit=crop&w=900&q=80"
+      },
+      {
+        id: "m3",
+        filename: "berry_protein_oats.jpg",
+        title: "Antioxidant Berry & Chia Protein Oats",
+        calories: 390,
+        protein: "26g",
+        carbs: "49g",
+        fats: "10g",
+        tags: ["Breakfast", "High Fiber", "Vegetarian"],
+        bio: "Creamy rolled oats infused with vanilla whey isolate, topped with fresh blueberries, raspberries, chia seeds, and a drizzle of raw almond butter.",
+        image: "https://images.unsplash.com/photo-1517673132405-a56a62b18caf?auto=format&fit=crop&w=900&q=80"
+      },
+      {
+        id: "m4",
+        filename: "avocado_poached_eggs.jpg",
+        title: "Sourdough Avocado & Poached Eggs",
+        calories: 430,
+        protein: "22g",
+        carbs: "34g",
+        fats: "23g",
+        tags: ["Healthy Fats", "Energizing", "Vegetarian"],
+        bio: "Artisanal whole-grain sourdough topped with smashed avocado, two organic pasture-raised poached eggs, chili flakes, microgreens, and roasted pumpkin seeds.",
+        image: "https://images.unsplash.com/photo-1525351484163-7529414342d8?auto=format&fit=crop&w=900&q=80"
+      },
+      {
+        id: "m5",
+        filename: "steak_sweet_potato.jpg",
+        title: "Grass-Fed Steak & Roasted Sweet Potato",
+        calories: 610,
+        protein: "48g",
+        carbs: "45g",
+        fats: "25g",
+        tags: ["High Protein", "Iron Rich", "Clean Bulk"],
+        bio: "Seared sirloin steak strips served alongside rosemary-roasted sweet potato wedges, steamed tenderstem broccoli, and a garlic-herb chimichurri.",
+        image: "https://images.unsplash.com/photo-1544025162-d76694265947?auto=format&fit=crop&w=900&q=80"
+      },
+      {
+        id: "m6",
+        filename: "vegan_buddha_bowl.jpg",
+        title: "Roasted Chickpea & Tahini Buddha Bowl",
+        calories: 485,
+        protein: "19g",
+        carbs: "58g",
+        fats: "19g",
+        tags: ["100% Plant-Based", "High Fiber", "Dairy-Free"],
+        bio: "Spiced crispy chickpeas, roasted sweet cubes, baby spinach, shredded purple cabbage, and brown rice finished with a creamy lemon-tahini drizzle.",
+        image: "https://images.unsplash.com/photo-1540420773420-3366772f4999?auto=format&fit=crop&w=900&q=80"
+      },
+      {
+        id: "m7",
+        filename: "shrimp_zoodle_pesto.jpg",
+        title: "Garlic Shrimp & Basil Zucchini Noodles",
+        calories: 350,
+        protein: "36g",
+        carbs: "14g",
+        fats: "16g",
+        tags: ["Low Carb", "Keto Friendly", "Light Dinner"],
+        bio: "Wild-caught king prawns sautéed in garlic and olive oil, tossed with fresh spiralized zucchini noodles, sun-dried tomatoes, and homemade basil pesto.",
+        image: "https://images.unsplash.com/photo-1551183053-bf91a1d81141?auto=format&fit=crop&w=900&q=80"
+      },
+      {
+        id: "m8",
+        filename: "greek_yogurt_parfait.jpg",
+        title: "Strained Greek Yogurt & Walnut Parfait",
+        calories: 320,
+        protein: "24g",
+        carbs: "29g",
+        fats: "12g",
+        tags: ["Probiotic", "Quick Snack", "High Protein"],
+        bio: "Thick 2% Greek strained yogurt layered with crunchy walnuts, flaxseeds, sliced kiwi, and a touch of thyme honey for gut-friendly satiety.",
+        image: "https://images.unsplash.com/photo-1488477181946-6428a0291777?auto=format&fit=crop&w=900&q=80"
+      }
+    ];
+
+    let meals = [...DEFAULT_MEALS];
+    let currentIndex = 0;
+    let likedMeals = [];
+    let swipeHistory = [];
+
+    const cardStack = document.getElementById("cardStack");
+    const deckCounter = document.getElementById("deckCounter");
+    const btnUndo = document.getElementById("btnUndo");
+    const btnNope = document.getElementById("btnNope");
+    const btnLike = document.getElementById("btnLike");
+    const btnInfo = document.getElementById("btnInfo");
+
+    const discoverView = document.getElementById("discoverView");
+    const favoritesView = document.getElementById("favoritesView");
+    const navDiscover = document.getElementById("navDiscover");
+    const navFavorites = document.getElementById("navFavorites");
+    const favBadge = document.getElementById("favBadge");
+    const favoritesGrid = document.getElementById("favoritesGrid");
+    const favSubtitle = document.getElementById("favSubtitle");
+
+    const detailModal = document.getElementById("detailModal");
+    const closeDetailModal = document.getElementById("closeDetailModal");
+
+    function updateCounters() {
+      const remaining = Math.max(0, meals.length - currentIndex);
+      deckCounter.textContent = `${remaining} meal${remaining === 1 ? "" : "s"} left`;
+      btnUndo.disabled = swipeHistory.length === 0;
+
+      if (likedMeals.length > 0) {
+        favBadge.textContent = likedMeals.length;
+        favBadge.classList.remove("hidden");
+      } else {
+        favBadge.classList.add("hidden");
+      }
+      favSubtitle.textContent = `${likedMeals.length} saved meal${likedMeals.length === 1 ? "" : "s"}`;
+    }
+
+    function renderDeck() {
+      cardStack.innerHTML = "";
+      updateCounters();
+
+      if (currentIndex >= meals.length) {
+        cardStack.innerHTML = `
+          <div class="text-center px-6 py-10 bg-slate-50 rounded-3xl border border-slate-200/80 max-w-xs">
+            <div class="w-16 h-16 rounded-2xl bg-emerald-100 text-emerald-600 flex items-center justify-center mx-auto mb-4">
+              <svg class="w-8 h-8" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
+                <path stroke-linecap="round" stroke-linejoin="round" d="M9 12.75L11.25 15 15 9.75M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
+              </svg>
+            </div>
+            <h3 class="text-lg font-extrabold text-slate-900">You've seen all meals!</h3>
+            <p class="text-xs text-slate-500 mt-1.5 leading-relaxed">Check your liked meals in Favorites or restart the deck to swipe again.</p>
+            <div class="mt-5 flex flex-col gap-2">
+              <button onclick="switchTab('favorites')" class="w-full py-2.5 px-4 rounded-xl bg-emerald-600 text-white text-xs font-bold shadow-sm hover:bg-emerald-700 transition">
+                View Favorites (${likedMeals.length})
+              </button>
+              <button onclick="resetDeck()" class="w-full py-2.5 px-4 rounded-xl bg-white border border-slate-200 text-slate-700 text-xs font-bold hover:bg-slate-50 transition">
+                Restart Deck
+              </button>
+            </div>
+          </div>
+        `;
+        return;
+      }
+
+      const visibleSlice = meals.slice(currentIndex, currentIndex + 3).reverse();
+      visibleSlice.forEach((meal, idx) => {
+        const isTop = idx === visibleSlice.length - 1;
+        const depth = visibleSlice.length - 1 - idx;
+
+        const card = document.createElement("div");
+        card.className = "meal-card";
+        card.style.zIndex = idx + 1;
+        if (!isTop) {
+          card.style.transform = `scale(${1 - depth * 0.04}) translateY(${depth * 10}px)`;
+          card.style.opacity = depth === 1 ? "0.9" : "0.65";
+        }
+
+        const tagsHtml = (meal.tags || [])
+          .slice(0, 3)
+          .map(t => `<span class="px-2.5 py-0.5 rounded-full bg-white/15 backdrop-blur-md text-white text-[11px] font-semibold border border-white/15">${escapeHtml(t)}</span>`)
+          .join("");
+
+        card.innerHTML = `
+          <img src="${meal.image}" alt="${escapeHtml(meal.title)}" draggable="false" />
+          <div class="card-gradient"></div>
+          <div class="stamp stamp-like">LIKE</div>
+          <div class="stamp stamp-nope">NOPE</div>
+
+          <div class="absolute top-4 left-4 right-4 flex items-center justify-between pointer-events-none">
+            <span class="px-3 py-1 rounded-full bg-slate-950/60 backdrop-blur-md text-emerald-300 text-xs font-extrabold border border-white/10">
+              ${meal.calories ? `${meal.calories} kcal` : "Healthy Pick"}
+            </span>
+            <span class="px-2.5 py-1 rounded-full bg-slate-950/50 backdrop-blur-md text-white/85 text-[11px] font-semibold">
+              P: ${escapeHtml(meal.protein || "-")} · C: ${escapeHtml(meal.carbs || "-")} · F: ${escapeHtml(meal.fats || "-")}
+            </span>
+          </div>
+
+          <div class="absolute bottom-0 left-0 right-0 p-5 text-white pointer-events-none">
+            <div class="flex flex-wrap gap-1.5 mb-2.5">${tagsHtml}</div>
+            <h2 class="text-2xl font-extrabold leading-tight tracking-tight">${escapeHtml(meal.title)}</h2>
+            <p class="text-xs text-slate-200/90 mt-1.5 line-clamp-2 leading-relaxed">${escapeHtml(meal.bio)}</p>
+            <p class="text-[11px] text-emerald-300/90 font-semibold mt-2.5 flex items-center gap-1">
+              <span>Tap card for full bio & macros</span>
+              <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2.5" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M9 5l7 7-7 7"/></svg>
+            </p>
+          </div>
+        `;
+
+        if (isTop) {
+          attachSwipeHandlers(card, meal);
+        }
+
+        cardStack.appendChild(card);
+      });
+    }
+
+    function attachSwipeHandlers(card, meal) {
+      let startX = 0;
+      let startY = 0;
+      let currentX = 0;
+      let currentY = 0;
+      let isDragging = false;
+      let hasMoved = false;
+
+      const likeStamp = card.querySelector(".stamp-like");
+      const nopeStamp = card.querySelector(".stamp-nope");
+
+      const onPointerDown = (e) => {
+        if (e.button !== undefined && e.button !== 0) return;
+        isDragging = true;
+        hasMoved = false;
+        startX = e.clientX;
+        startY = e.clientY;
+        card.classList.add("dragging");
+        card.setPointerCapture(e.pointerId);
+      };
+
+      const onPointerMove = (e) => {
+        if (!isDragging) return;
+        currentX = e.clientX - startX;
+        currentY = e.clientY - startY;
+
+        if (Math.abs(currentX) > 6 || Math.abs(currentY) > 6) {
+          hasMoved = true;
+        }
+
+        const rotate = currentX * 0.045;
+        card.style.transform = `translate(${currentX}px, ${currentY * 0.35}px) rotate(${rotate}deg)`;
+
+        const threshold = 95;
+        if (currentX > 0) {
+          likeStamp.style.opacity = Math.min(1, currentX / threshold);
+          nopeStamp.style.opacity = 0;
+        } else {
+          nopeStamp.style.opacity = Math.min(1, Math.abs(currentX) / threshold);
+          likeStamp.style.opacity = 0;
+        }
+      };
+
+      const onPointerUp = (e) => {
+        if (!isDragging) return;
+        isDragging = false;
+        card.classList.remove("dragging");
+        card.releasePointerCapture(e.pointerId);
+
+        if (!hasMoved) {
+          openDetailModal(meal);
+          card.style.transform = "";
+          return;
+        }
+
+        const swipeThreshold = 105;
+        if (currentX > swipeThreshold) {
+          completeSwipe("right", card);
+        } else if (currentX < -swipeThreshold) {
+          completeSwipe("left", card);
+        } else {
+          card.style.transform = "";
+          likeStamp.style.opacity = 0;
+          nopeStamp.style.opacity = 0;
+        }
+      };
+
+      card.addEventListener("pointerdown", onPointerDown);
+      card.addEventListener("pointermove", onPointerMove);
+      card.addEventListener("pointerup", onPointerUp);
+      card.addEventListener("pointercancel", onPointerUp);
+    }
+
+    function completeSwipe(direction, cardEl = null) {
+      if (currentIndex >= meals.length) return;
+      const meal = meals[currentIndex];
+      const topCard = cardEl || cardStack.lastElementChild;
+
+      if (topCard && topCard.classList.contains("meal-card")) {
+        const likeStamp = topCard.querySelector(".stamp-like");
+        const nopeStamp = topCard.querySelector(".stamp-nope");
+        if (direction === "right" && likeStamp) likeStamp.style.opacity = 1;
+        if (direction === "left" && nopeStamp) nopeStamp.style.opacity = 1;
+
+        const flyX = direction === "right" ? window.innerWidth + 220 : -(window.innerWidth + 220);
+        const flyRot = direction === "right" ? 24 : -24;
+        topCard.style.transition = "transform 0.36s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.3s ease";
+        topCard.style.transform = `translate(${flyX}px, 40px) rotate(${flyRot}deg)`;
+        topCard.style.opacity = "0";
+      }
+
+      swipeHistory.push({ index: currentIndex, direction, mealId: meal.id });
+
+      if (direction === "right") {
+        if (!likedMeals.some(m => m.id === meal.id)) {
+          likedMeals.unshift(meal);
+        }
+      }
+
+      currentIndex++;
+      setTimeout(() => {
+        renderDeck();
+        renderFavorites();
+      }, 220);
+    }
+
+    function undoLastSwipe() {
+      if (swipeHistory.length === 0) return;
+      const last = swipeHistory.pop();
+      currentIndex = last.index;
+      if (last.direction === "right") {
+        likedMeals = likedMeals.filter(m => m.id !== last.mealId);
+      }
+      renderDeck();
+      renderFavorites();
+    }
+
+    function resetDeck() {
+      currentIndex = 0;
+      swipeHistory = [];
+      renderDeck();
+    }
+
+    function renderFavorites() {
+      updateCounters();
+      if (likedMeals.length === 0) {
+        favoritesGrid.innerHTML = `
+          <div class="col-span-2 text-center py-16 px-6">
+            <div class="w-14 h-14 rounded-2xl bg-rose-50 text-rose-400 flex items-center justify-center mx-auto mb-3">
+              <svg class="w-7 h-7" fill="currentColor" viewBox="0 0 24 24">
+                <path d="M11.645 20.91l-.007-.003-.022-.012a15.247 15.247 0 01-.383-.218 25.18 25.18 0 01-4.244-3.17C4.688 15.36 2.25 12.174 2.25 8.25 2.25 5.322 4.714 3 7.688 3A5.5 5.5 0 0112 5.052 5.5 5.5 0 0116.313 3c2.973 0 5.437 2.322 5.437 5.25 0 3.925-2.438 7.111-4.739 9.256a25.175 25.175 0 01-4.244 3.17 15.247 15.247 0 01-.383.219l-.022.012-.007.004-.003.001a.752.752 0 01-.704 0l-.003-.001z" />
+              </svg>
+            </div>
+            <h3 class="text-sm font-extrabold text-slate-800">No favorites yet</h3>
+            <p class="text-xs text-slate-500 mt-1">Swipe right on meals you love in Discover to save them here.</p>
+          </div>
+        `;
+        return;
+      }
+
+      favoritesGrid.innerHTML = likedMeals.map(meal => `
+        <div class="bg-white rounded-2xl overflow-hidden border border-slate-200/80 shadow-sm flex flex-col group">
+          <div class="relative h-36 bg-slate-200 cursor-pointer" onclick="openDetailById('${meal.id}')">
+            <img src="${meal.image}" alt="${escapeHtml(meal.title)}" class="w-full h-full object-cover" />
+            <div class="absolute inset-0 bg-gradient-to-t from-slate-950/75 via-transparent to-transparent"></div>
+            <span class="absolute top-2 left-2 px-2 py-0.5 rounded-full bg-slate-950/65 text-emerald-300 text-[10px] font-bold">
+              ${meal.calories ? `${meal.calories} kcal` : "Liked"}
+            </span>
+            <button onclick="event.stopPropagation(); removeFavorite('${meal.id}')" title="Remove from favorites" class="absolute top-2 right-2 w-7 h-7 rounded-full bg-slate-950/60 text-white/90 hover:bg-rose-500 flex items-center justify-center transition">
+              <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2.5" viewBox="0 0 24 24">
+                <path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12" />
+              </svg>
+            </button>
+            <p class="absolute bottom-2 left-2.5 right-2.5 text-white text-xs font-extrabold leading-snug line-clamp-2">
+              ${escapeHtml(meal.title)}
+            </p>
+          </div>
+          <div class="p-2.5 flex-1 flex flex-col justify-between cursor-pointer" onclick="openDetailById('${meal.id}')">
+            <p class="text-[11px] text-slate-500 line-clamp-2 leading-relaxed">${escapeHtml(meal.bio)}</p>
+            <div class="mt-2 pt-2 border-t border-slate-100 flex items-center justify-between text-[10px] font-bold text-slate-400">
+              <span>P: ${escapeHtml(meal.protein || "-")}</span>
+              <span>C: ${escapeHtml(meal.carbs || "-")}</span>
+              <span>F: ${escapeHtml(meal.fats || "-")}</span>
+            </div>
+          </div>
+        </div>
+      `).join("");
+    }
+
+    function removeFavorite(id) {
+      likedMeals = likedMeals.filter(m => m.id !== id);
+      renderFavorites();
+    }
+
+    function openDetailById(id) {
+      const meal = meals.find(m => m.id === id) || likedMeals.find(m => m.id === id);
+      if (meal) openDetailModal(meal);
+    }
+
+    function openDetailModal(meal) {
+      document.getElementById("detailImg").src = meal.image;
+      document.getElementById("detailTitle").textContent = meal.title;
+      document.getElementById("detailCalBadge").textContent = meal.calories ? `${meal.calories} kcal` : "NutriSwipe Meal";
+      document.getElementById("detailFileBadge").textContent = meal.filename || "";
+      document.getElementById("detailProtein").textContent = meal.protein || "-";
+      document.getElementById("detailCarbs").textContent = meal.carbs || "-";
+      document.getElementById("detailFats").textContent = meal.fats || "-";
+      document.getElementById("detailBio").textContent = meal.bio || "No description provided.";
+
+      const tagsContainer = document.getElementById("detailTags");
+      tagsContainer.innerHTML = (meal.tags || [])
+        .map(t => `<span class="px-2.5 py-0.5 rounded-full bg-emerald-50 text-emerald-700 text-xs font-semibold border border-emerald-200/70">${escapeHtml(t)}</span>`)
+        .join("");
+
+      detailModal.classList.remove("hidden");
+    }
+
+    function switchTab(tab) {
+      if (tab === "discover") {
+        discoverView.classList.remove("hidden");
+        favoritesView.classList.add("hidden");
+        favoritesView.classList.remove("flex");
+        navDiscover.classList.replace("text-slate-400", "text-emerald-600");
+        navFavorites.classList.replace("text-emerald-600", "text-slate-400");
+      } else {
+        discoverView.classList.add("hidden");
+        favoritesView.classList.remove("hidden");
+        favoritesView.classList.add("flex");
+        navFavorites.classList.replace("text-slate-400", "text-emerald-600");
+        navDiscover.classList.replace("text-emerald-600", "text-slate-400");
+        renderFavorites();
+      }
+    }
+
+    document.getElementById("btnExportFavs").addEventListener("click", () => {
+      if (likedMeals.length === 0) {
+        alert("Swipe right on at least one meal before exporting.");
+        return;
+      }
+      const rows = likedMeals.map(m => ({
+        filename: m.filename,
+        title: m.title,
+        calories: m.calories,
+        protein: m.protein,
+        carbs: m.carbs,
+        fats: m.fats,
+        tags: (m.tags || []).join(", "),
+        bio: m.bio
+      }));
+      const ws = XLSX.utils.json_to_sheet(rows);
+      const wb = XLSX.utils.book_new();
+      XLSX.utils.book_append_sheet(wb, ws, "LikedMeals");
+      XLSX.writeFile(wb, "nutriswipe_liked_meals.xlsx");
+    });
+
+    function escapeHtml(str) {
+      return String(str ?? "")
+        .replace(/&/g, "&amp;")
+        .replace(/</g, "&lt;")
+        .replace(/>/g, "&gt;")
+        .replace(/"/g, "&quot;");
+    }
+
+    btnLike.addEventListener("click", () => completeSwipe("right"));
+    btnNope.addEventListener("click", () => completeSwipe("left"));
+    btnUndo.addEventListener("click", undoLastSwipe);
+    btnInfo.addEventListener("click", () => {
+      if (currentIndex < meals.length) openDetailModal(meals[currentIndex]);
+    });
+
+    navDiscover.addEventListener("click", () => switchTab("discover"));
+    navFavorites.addEventListener("click", () => switchTab("favorites"));
+    closeDetailModal.addEventListener("click", () => detailModal.classList.add("hidden"));
+    detailModal.addEventListener("click", (e) => {
+      if (e.target === detailModal) detailModal.classList.add("hidden");
+    });
+
+    document.addEventListener("keydown", (e) => {
+      if (!detailModal.classList.contains("hidden")) {
+        if (e.key === "Escape") detailModal.classList.add("hidden");
+        return;
+      }
+      if (!discoverView.classList.contains("hidden")) {
+        if (e.key === "ArrowRight") completeSwipe("right");
+        if (e.key === "ArrowLeft") completeSwipe("left");
+        if (e.key.toLowerCase() === "z") undoLastSwipe();
+      }
+    });
+
+    renderDeck();
+    renderFavorites();
+  </script>
+</body>
+</html>
