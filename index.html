@@ -72,10 +72,10 @@
       inset: 0;
       background: linear-gradient(
         to top,
-        rgba(9, 13, 22, 0.94) 0%,
-        rgba(9, 13, 22, 0.58) 42%,
-        rgba(9, 13, 22, 0.05) 75%,
-        rgba(9, 13, 22, 0.2) 100%
+        rgba(9, 13, 22, 0.95) 0%,
+        rgba(9, 13, 22, 0.62) 45%,
+        rgba(9, 13, 22, 0.06) 76%,
+        rgba(9, 13, 22, 0.24) 100%
       );
       pointer-events: none;
     }
@@ -130,18 +130,20 @@
         </div>
         <div>
           <h1 class="text-lg font-extrabold tracking-tight text-slate-900 leading-none">NutriSwipe</h1>
-          <p class="text-[11px] font-medium text-slate-400 mt-0.5">Healthy Meal Matcher</p>
+          <p class="text-[11px] font-medium text-slate-400 mt-0.5">data/nutriswipe_meals.xlsx + images/</p>
         </div>
       </div>
 
       <span id="deckCounter" class="text-xs font-bold px-3 py-1.5 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200/70">
-        8 meals left
+        Loading...
       </span>
     </header>
 
     <!-- VIEW 1: DISCOVER (SWIPE DECK) -->
     <main id="discoverView" class="flex-1 flex flex-col overflow-hidden">
-      <div class="card-stack" id="cardStack"></div>
+      <div class="card-stack" id="cardStack">
+        <div class="text-center text-xs text-slate-400 font-semibold">Loading meals from data/nutriswipe_meals.xlsx...</div>
+      </div>
 
       <!-- Bottom Action Buttons -->
       <div class="px-6 pt-2 pb-4 flex items-center justify-center gap-4 shrink-0 bg-white">
@@ -219,14 +221,17 @@
               <path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12" />
             </svg>
           </button>
-          <div class="absolute bottom-3 left-4 right-4 flex items-center gap-2">
+          <div class="absolute bottom-3 left-4 right-4 flex items-center justify-between gap-2">
             <span id="detailCalBadge" class="px-3 py-1 rounded-full bg-emerald-500 text-white text-xs font-extrabold shadow"></span>
-            <span id="detailFileBadge" class="px-2.5 py-1 rounded-full bg-slate-900/70 text-slate-200 text-[11px] font-medium backdrop-blur-sm truncate"></span>
+            <span id="detailCostBadge" class="px-3 py-1 rounded-full bg-amber-400 text-slate-950 text-xs font-extrabold shadow"></span>
           </div>
         </div>
         <div class="p-5 overflow-y-auto space-y-4">
           <div>
-            <h3 id="detailTitle" class="text-xl font-extrabold text-slate-900"></h3>
+            <div class="flex items-center justify-between gap-2">
+              <h3 id="detailTitle" class="text-xl font-extrabold text-slate-900"></h3>
+              <span id="detailIdBadge" class="text-xs font-bold px-2.5 py-0.5 rounded-full bg-slate-100 text-slate-600 shrink-0"></span>
+            </div>
             <div id="detailTags" class="flex flex-wrap gap-1.5 mt-2"></div>
           </div>
 
@@ -246,8 +251,13 @@
           </div>
 
           <div>
-            <h4 class="text-xs font-bold uppercase tracking-wider text-slate-400 mb-1.5">Meal Bio & Nutrition Notes</h4>
-            <p id="detailBio" class="text-sm text-slate-600 leading-relaxed whitespace-pre-line"></p>
+            <h4 class="text-xs font-bold uppercase tracking-wider text-slate-400 mb-1">Tinder Bio</h4>
+            <p id="detailBio" class="text-sm text-slate-700 font-medium leading-relaxed"></p>
+          </div>
+
+          <div>
+            <h4 class="text-xs font-bold uppercase tracking-wider text-slate-400 mb-1">Ingredients</h4>
+            <p id="detailIngredients" class="text-xs text-slate-600 leading-relaxed bg-slate-50 p-3 rounded-xl border border-slate-100"></p>
           </div>
         </div>
       </div>
@@ -255,106 +265,12 @@
   </div>
 
   <script>
-    const DEFAULT_MEALS = [
-      {
-        id: "m1",
-        filename: "salmon_avocado_bowl.jpg",
-        title: "Grilled Salmon & Avocado Power Bowl",
-        calories: 540,
-        protein: "38g",
-        carbs: "42g",
-        fats: "24g",
-        tags: ["High Protein", "Omega-3", "Gluten-Free"],
-        bio: "Wild-caught grilled salmon fillet over warm tri-color quinoa, creamy Hass avocado, edamame, cucumber ribbons, and a light sesame-ginger dressing. Ideal for post-workout muscle recovery and sustained afternoon energy.",
-        image: "https://images.unsplash.com/photo-1546069901-ba9599a7e63c?auto=format&fit=crop&w=900&q=80"
-      },
-      {
-        id: "m2",
-        filename: "mediterranean_chicken_salad.jpg",
-        title: "Mediterranean Herb Chicken Bowl",
-        calories: 460,
-        protein: "44g",
-        carbs: "28g",
-        fats: "18g",
-        tags: ["Lean Protein", "Mediterranean", "Low Sugar"],
-        bio: "Oregano and lemon marinated chicken breast paired with cherry tomatoes, Kalamata olives, crisp romaine, feta crumbles, and cold-pressed extra virgin olive oil.",
-        image: "https://images.unsplash.com/photo-1512621776951-a57141f2eefd?auto=format&fit=crop&w=900&q=80"
-      },
-      {
-        id: "m3",
-        filename: "berry_protein_oats.jpg",
-        title: "Antioxidant Berry & Chia Protein Oats",
-        calories: 390,
-        protein: "26g",
-        carbs: "49g",
-        fats: "10g",
-        tags: ["Breakfast", "High Fiber", "Vegetarian"],
-        bio: "Creamy rolled oats infused with vanilla whey isolate, topped with fresh blueberries, raspberries, chia seeds, and a drizzle of raw almond butter.",
-        image: "https://images.unsplash.com/photo-1517673132405-a56a62b18caf?auto=format&fit=crop&w=900&q=80"
-      },
-      {
-        id: "m4",
-        filename: "avocado_poached_eggs.jpg",
-        title: "Sourdough Avocado & Poached Eggs",
-        calories: 430,
-        protein: "22g",
-        carbs: "34g",
-        fats: "23g",
-        tags: ["Healthy Fats", "Energizing", "Vegetarian"],
-        bio: "Artisanal whole-grain sourdough topped with smashed avocado, two organic pasture-raised poached eggs, chili flakes, microgreens, and roasted pumpkin seeds.",
-        image: "https://images.unsplash.com/photo-1525351484163-7529414342d8?auto=format&fit=crop&w=900&q=80"
-      },
-      {
-        id: "m5",
-        filename: "steak_sweet_potato.jpg",
-        title: "Grass-Fed Steak & Roasted Sweet Potato",
-        calories: 610,
-        protein: "48g",
-        carbs: "45g",
-        fats: "25g",
-        tags: ["High Protein", "Iron Rich", "Clean Bulk"],
-        bio: "Seared sirloin steak strips served alongside rosemary-roasted sweet potato wedges, steamed tenderstem broccoli, and a garlic-herb chimichurri.",
-        image: "https://images.unsplash.com/photo-1544025162-d76694265947?auto=format&fit=crop&w=900&q=80"
-      },
-      {
-        id: "m6",
-        filename: "vegan_buddha_bowl.jpg",
-        title: "Roasted Chickpea & Tahini Buddha Bowl",
-        calories: 485,
-        protein: "19g",
-        carbs: "58g",
-        fats: "19g",
-        tags: ["100% Plant-Based", "High Fiber", "Dairy-Free"],
-        bio: "Spiced crispy chickpeas, roasted sweet cubes, baby spinach, shredded purple cabbage, and brown rice finished with a creamy lemon-tahini drizzle.",
-        image: "https://images.unsplash.com/photo-1540420773420-3366772f4999?auto=format&fit=crop&w=900&q=80"
-      },
-      {
-        id: "m7",
-        filename: "shrimp_zoodle_pesto.jpg",
-        title: "Garlic Shrimp & Basil Zucchini Noodles",
-        calories: 350,
-        protein: "36g",
-        carbs: "14g",
-        fats: "16g",
-        tags: ["Low Carb", "Keto Friendly", "Light Dinner"],
-        bio: "Wild-caught king prawns sautéed in garlic and olive oil, tossed with fresh spiralized zucchini noodles, sun-dried tomatoes, and homemade basil pesto.",
-        image: "https://images.unsplash.com/photo-1551183053-bf91a1d81141?auto=format&fit=crop&w=900&q=80"
-      },
-      {
-        id: "m8",
-        filename: "greek_yogurt_parfait.jpg",
-        title: "Strained Greek Yogurt & Walnut Parfait",
-        calories: 320,
-        protein: "24g",
-        carbs: "29g",
-        fats: "12g",
-        tags: ["Probiotic", "Quick Snack", "High Protein"],
-        bio: "Thick 2% Greek strained yogurt layered with crunchy walnuts, flaxseeds, sliced kiwi, and a touch of thyme honey for gut-friendly satiety.",
-        image: "https://images.unsplash.com/photo-1488477181946-6428a0291777?auto=format&fit=crop&w=900&q=80"
-      }
-    ];
+    // Expected Excel headers (Row 1):
+    // A: id | B: meal | C: ingredients | D: calories | E: protein | F: carbs | G: fat | H: cost | I: protein (formula/ratio) | J: bio | K: if_protein
+    const EXCEL_PATH = "data/nutriswipe_meals.xlsx";
+    const IMAGES_FOLDER = "images";
 
-    let meals = [...DEFAULT_MEALS];
+    let MEALS = [];
     let currentIndex = 0;
     let likedMeals = [];
     let swipeHistory = [];
@@ -377,8 +293,118 @@
     const detailModal = document.getElementById("detailModal");
     const closeDetailModal = document.getElementById("closeDetailModal");
 
+    function evalSimpleFormula(val, sheet, rowNum) {
+      if (typeof val === "number") return val;
+      const str = String(val ?? "").trim();
+      if (!str.startsWith("=")) return Number(str) || 0;
+      const expr = str.slice(1).replace(/([A-Z]+)(\d+)/gi, (_, col, r) => {
+        const cell = sheet[`${col.toUpperCase()}${r}`];
+        if (!cell) return 0;
+        const v = cell.v !== undefined ? cell.v : cell.w;
+        return Number(v) || 0;
+      });
+      try {
+        const result = Function(`"use strict"; return (${expr});`)();
+        return Number.isFinite(result) ? result : 0;
+      } catch {
+        return 0;
+      }
+    }
+
+    async function loadMealsFromExcel() {
+      try {
+        const res = await fetch(`${EXCEL_PATH}?v=${Date.now()}`);
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        const arrayBuffer = await res.arrayBuffer();
+        const workbook = XLSX.read(new Uint8Array(arrayBuffer), { type: "array" });
+        const firstSheet = workbook.SheetNames[0];
+        const sheet = workbook.Sheets[firstSheet];
+
+        // Read cell-by-cell using exact header positions:
+        // Col 0: id, Col 1: meal, Col 2: ingredients, Col 3: calories, Col 4: protein,
+        // Col 5: carbs, Col 6: fat, Col 7: cost, Col 8: protein (ratio), Col 9: bio, Col 10: if_protein
+        const range = XLSX.utils.decode_range(sheet["!ref"] || "A1:K12");
+        const parsed = [];
+
+        for (let r = range.s.r + 1; r <= range.e.r; r++) {
+          const excelRow = r + 1;
+          const getCellVal = (c) => {
+            const cell = sheet[XLSX.utils.encode_cell({ r, c })];
+            return cell ? (cell.v !== undefined ? cell.v : cell.w) : "";
+          };
+
+          const idVal = String(getCellVal(0) ?? "").trim();
+          const numId = Number(idVal);
+          if (!idVal || Number.isNaN(numId)) continue;
+
+          const title = String(getCellVal(1) ?? "").trim() || `Meal #${numId}`;
+          const ingredients = String(getCellVal(2) ?? "").trim();
+          const calories = Number(getCellVal(3) ?? 0) || 0;
+          const proteinNum = Number(getCellVal(4) ?? 0) || 0;
+          const carbsNum = Number(getCellVal(5) ?? 0) || 0;
+          const fatNum = Number(getCellVal(6) ?? 0) || 0;
+          const costNum = Number(getCellVal(7) ?? 0) || 0;
+
+          const rawColI = getCellVal(8);
+          const ratioNum = rawColI !== "" && rawColI !== null
+            ? evalSimpleFormula(rawColI, sheet, excelRow)
+            : (costNum > 0 ? proteinNum / costNum : 0);
+
+          const bio = String(getCellVal(9) ?? "").trim();
+          const ifProtein = String(getCellVal(10) ?? "").trim();
+
+          const protein = proteinNum ? `${proteinNum}g` : "-";
+          const carbs = carbsNum ? `${carbsNum}g` : "-";
+          const fats = fatNum ? `${fatNum}g` : "-";
+          const cost = costNum ? `€${costNum.toFixed(2)}` : "-";
+          const protPerEuro = ratioNum > 0 ? `${ratioNum.toFixed(1)}g/€` : "";
+
+          const tags = [];
+          if (ifProtein) tags.push(ifProtein);
+          if (costNum > 0) tags.push(costNum <= 1.70 ? `€${costNum.toFixed(2)} Budget` : `€${costNum.toFixed(2)}`);
+          
+
+          const filename = `${numId}.jpg`;
+          parsed.push({
+            id: `meal-${numId}`,
+            num: numId,
+            filename,
+            title,
+            ingredients,
+            calories,
+            protein,
+            carbs,
+            fats,
+            cost,
+            proteinPerEuro: protPerEuro,
+            tags,
+            bio,
+            image: `${IMAGES_FOLDER}/${filename}`
+          });
+        }
+
+        MEALS = parsed;
+        currentIndex = 0;
+        likedMeals = [];
+        swipeHistory = [];
+        renderDeck();
+        renderFavorites();
+      } catch (err) {
+        deckCounter.textContent = "0 meals";
+        cardStack.innerHTML = `
+          <div class="text-center px-6 py-8 bg-rose-50 rounded-3xl border border-rose-200 max-w-xs">
+            <h3 class="text-sm font-extrabold text-rose-900">Could not load ${EXCEL_PATH}</h3>
+            <p class="text-xs text-rose-700 mt-1.5 leading-relaxed">
+              Make sure you open this site via a web server (such as GitHub Pages or VS Code Live Server) and that <code>data/nutriswipe_meals.xlsx</code> and <code>images/</code> exist.
+            </p>
+            <p class="text-[11px] text-rose-500 mt-2 font-mono">${escapeHtml(err.message)}</p>
+          </div>
+        `;
+      }
+    }
+
     function updateCounters() {
-      const remaining = Math.max(0, meals.length - currentIndex);
+      const remaining = Math.max(0, MEALS.length - currentIndex);
       deckCounter.textContent = `${remaining} meal${remaining === 1 ? "" : "s"} left`;
       btnUndo.disabled = swipeHistory.length === 0;
 
@@ -395,7 +421,7 @@
       cardStack.innerHTML = "";
       updateCounters();
 
-      if (currentIndex >= meals.length) {
+      if (currentIndex >= MEALS.length) {
         cardStack.innerHTML = `
           <div class="text-center px-6 py-10 bg-slate-50 rounded-3xl border border-slate-200/80 max-w-xs">
             <div class="w-16 h-16 rounded-2xl bg-emerald-100 text-emerald-600 flex items-center justify-center mx-auto mb-4">
@@ -418,7 +444,7 @@
         return;
       }
 
-      const visibleSlice = meals.slice(currentIndex, currentIndex + 3).reverse();
+      const visibleSlice = MEALS.slice(currentIndex, currentIndex + 3).reverse();
       visibleSlice.forEach((meal, idx) => {
         const isTop = idx === visibleSlice.length - 1;
         const depth = visibleSlice.length - 1 - idx;
@@ -443,22 +469,30 @@
           <div class="stamp stamp-nope">NOPE</div>
 
           <div class="absolute top-4 left-4 right-4 flex items-center justify-between pointer-events-none">
-            <span class="px-3 py-1 rounded-full bg-slate-950/60 backdrop-blur-md text-emerald-300 text-xs font-extrabold border border-white/10">
-              ${meal.calories ? `${meal.calories} kcal` : "Healthy Pick"}
-            </span>
-            <span class="px-2.5 py-1 rounded-full bg-slate-950/50 backdrop-blur-md text-white/85 text-[11px] font-semibold">
-              P: ${escapeHtml(meal.protein || "-")} · C: ${escapeHtml(meal.carbs || "-")} · F: ${escapeHtml(meal.fats || "-")}
+            <div class="flex items-center gap-1.5">
+              <span class="px-2.5 py-1 rounded-full bg-slate-950/65 backdrop-blur-md text-white text-xs font-extrabold border border-white/10">
+                #${meal.num}
+              </span>
+              <span class="px-3 py-1 rounded-full bg-slate-950/65 backdrop-blur-md text-emerald-300 text-xs font-extrabold border border-white/10">
+                ${meal.calories} kcal
+              </span>
+            </div>
+            <span class="px-2.5 py-1 rounded-full bg-slate-950/65 backdrop-blur-md text-amber-300 text-xs font-extrabold border border-white/10">
+              ${escapeHtml(meal.cost)}
             </span>
           </div>
 
           <div class="absolute bottom-0 left-0 right-0 p-5 text-white pointer-events-none">
-            <div class="flex flex-wrap gap-1.5 mb-2.5">${tagsHtml}</div>
-            <h2 class="text-2xl font-extrabold leading-tight tracking-tight">${escapeHtml(meal.title)}</h2>
-            <p class="text-xs text-slate-200/90 mt-1.5 line-clamp-2 leading-relaxed">${escapeHtml(meal.bio)}</p>
-            <p class="text-[11px] text-emerald-300/90 font-semibold mt-2.5 flex items-center gap-1">
-              <span>Tap card for full bio & macros</span>
-              <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2.5" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M9 5l7 7-7 7"/></svg>
-            </p>
+            <div class="flex flex-wrap gap-1.5 mb-2">${tagsHtml}</div>
+            <h2 class="text-xl font-extrabold leading-tight tracking-tight">${escapeHtml(meal.title)}</h2>
+            <p class="text-xs text-slate-200/95 mt-1.5 line-clamp-2 leading-relaxed font-medium">${escapeHtml(meal.bio)}</p>
+            <div class="mt-2.5 pt-2 border-t border-white/15 flex items-center justify-between text-[11px] font-bold text-slate-200">
+              <span>P: ${escapeHtml(meal.protein)} · C: ${escapeHtml(meal.carbs)} · F: ${escapeHtml(meal.fats)}</span>
+              <span class="text-emerald-300 flex items-center gap-0.5">
+                Details
+                <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2.5" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M9 5l7 7-7 7"/></svg>
+              </span>
+            </div>
           </div>
         `;
 
@@ -544,8 +578,8 @@
     }
 
     function completeSwipe(direction, cardEl = null) {
-      if (currentIndex >= meals.length) return;
-      const meal = meals[currentIndex];
+      if (currentIndex >= MEALS.length) return;
+      const meal = MEALS[currentIndex];
       const topCard = cardEl || cardStack.lastElementChild;
 
       if (topCard && topCard.classList.contains("meal-card")) {
@@ -614,11 +648,11 @@
         <div class="bg-white rounded-2xl overflow-hidden border border-slate-200/80 shadow-sm flex flex-col group">
           <div class="relative h-36 bg-slate-200 cursor-pointer" onclick="openDetailById('${meal.id}')">
             <img src="${meal.image}" alt="${escapeHtml(meal.title)}" class="w-full h-full object-cover" />
-            <div class="absolute inset-0 bg-gradient-to-t from-slate-950/75 via-transparent to-transparent"></div>
-            <span class="absolute top-2 left-2 px-2 py-0.5 rounded-full bg-slate-950/65 text-emerald-300 text-[10px] font-bold">
-              ${meal.calories ? `${meal.calories} kcal` : "Liked"}
+            <div class="absolute inset-0 bg-gradient-to-t from-slate-950/80 via-transparent to-transparent"></div>
+            <span class="absolute top-2 left-2 px-2 py-0.5 rounded-full bg-slate-950/70 text-emerald-300 text-[10px] font-bold">
+              #${meal.num} · ${meal.calories} kcal
             </span>
-            <button onclick="event.stopPropagation(); removeFavorite('${meal.id}')" title="Remove from favorites" class="absolute top-2 right-2 w-7 h-7 rounded-full bg-slate-950/60 text-white/90 hover:bg-rose-500 flex items-center justify-center transition">
+            <button onclick="event.stopPropagation(); removeFavorite('${meal.id}')" title="Remove from favorites" class="absolute top-2 right-2 w-7 h-7 rounded-full bg-slate-950/65 text-white/90 hover:bg-rose-500 flex items-center justify-center transition">
               <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2.5" viewBox="0 0 24 24">
                 <path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12" />
               </svg>
@@ -629,10 +663,9 @@
           </div>
           <div class="p-2.5 flex-1 flex flex-col justify-between cursor-pointer" onclick="openDetailById('${meal.id}')">
             <p class="text-[11px] text-slate-500 line-clamp-2 leading-relaxed">${escapeHtml(meal.bio)}</p>
-            <div class="mt-2 pt-2 border-t border-slate-100 flex items-center justify-between text-[10px] font-bold text-slate-400">
-              <span>P: ${escapeHtml(meal.protein || "-")}</span>
-              <span>C: ${escapeHtml(meal.carbs || "-")}</span>
-              <span>F: ${escapeHtml(meal.fats || "-")}</span>
+            <div class="mt-2 pt-2 border-t border-slate-100 flex items-center justify-between text-[10px] font-bold text-slate-500">
+              <span>P: ${escapeHtml(meal.protein)} · C: ${escapeHtml(meal.carbs)}</span>
+              <span class="text-emerald-700">${escapeHtml(meal.cost)}</span>
             </div>
           </div>
         </div>
@@ -645,19 +678,21 @@
     }
 
     function openDetailById(id) {
-      const meal = meals.find(m => m.id === id) || likedMeals.find(m => m.id === id);
+      const meal = MEALS.find(m => m.id === id);
       if (meal) openDetailModal(meal);
     }
 
     function openDetailModal(meal) {
       document.getElementById("detailImg").src = meal.image;
       document.getElementById("detailTitle").textContent = meal.title;
-      document.getElementById("detailCalBadge").textContent = meal.calories ? `${meal.calories} kcal` : "NutriSwipe Meal";
-      document.getElementById("detailFileBadge").textContent = meal.filename || "";
+      document.getElementById("detailIdBadge").textContent = `#${meal.num}`;
+      document.getElementById("detailCalBadge").textContent = `${meal.calories} kcal`;
+      document.getElementById("detailCostBadge").textContent = meal.protein ? `${meal.cost} · ${meal.protein} protein` : meal.cost;
       document.getElementById("detailProtein").textContent = meal.protein || "-";
       document.getElementById("detailCarbs").textContent = meal.carbs || "-";
       document.getElementById("detailFats").textContent = meal.fats || "-";
       document.getElementById("detailBio").textContent = meal.bio || "No description provided.";
+      document.getElementById("detailIngredients").textContent = meal.ingredients || "-";
 
       const tagsContainer = document.getElementById("detailTags");
       tagsContainer.innerHTML = (meal.tags || [])
@@ -690,13 +725,14 @@
         return;
       }
       const rows = likedMeals.map(m => ({
-        filename: m.filename,
-        title: m.title,
+        id: m.num,
+        meal: m.title,
+        ingredients: m.ingredients,
         calories: m.calories,
         protein: m.protein,
         carbs: m.carbs,
-        fats: m.fats,
-        tags: (m.tags || []).join(", "),
+        fat: m.fats,
+        cost: m.cost,
         bio: m.bio
       }));
       const ws = XLSX.utils.json_to_sheet(rows);
@@ -717,7 +753,7 @@
     btnNope.addEventListener("click", () => completeSwipe("left"));
     btnUndo.addEventListener("click", undoLastSwipe);
     btnInfo.addEventListener("click", () => {
-      if (currentIndex < meals.length) openDetailModal(meals[currentIndex]);
+      if (currentIndex < MEALS.length) openDetailModal(MEALS[currentIndex]);
     });
 
     navDiscover.addEventListener("click", () => switchTab("discover"));
@@ -739,8 +775,7 @@
       }
     });
 
-    renderDeck();
-    renderFavorites();
+    loadMealsFromExcel();
   </script>
 </body>
 </html>
